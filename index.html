@@ -428,7 +428,11 @@ $('#fr').addEventListener('submit',async e=>{
  try{
   let cred;
   try{cred=await auth.createUserWithEmailAndPassword(EMAIL(mobile),pin)}
-  catch(x){regging=false;b.disabled=false;return err(x.code==='auth/email-already-in-use'?'رقم الجوال مسجّل من قبل. استخدم «الدخول».':x.code==='auth/network-request-failed'?'تعذر الاتصال. تحقق من الإنترنت.':'تعذر التسجيل، حاول مرة أخرى.')}
+  catch(x){
+   let fixed=false;
+   if(x.code==='auth/email-already-in-use'){try{const c2=(await auth.signInWithEmailAndPassword(EMAIL(mobile),pin))||{user:auth.currentUser};const ex2=await db.doc('users/'+mobile).get();if(!ex2.exists){cred=c2;fixed=true}else{regging=false;b.disabled=false;$('#dr').close();watchProfile(c2.user);return}}catch(y){}}
+   if(!fixed){regging=false;b.disabled=false;return err(x.code==='auth/email-already-in-use'?'رقم الجوال مسجّل من قبل. استخدم «الدخول».':x.code==='auth/network-request-failed'?'تعذر الاتصال. تحقق من الإنترنت.':'تعذر التسجيل، حاول مرة أخرى.')}
+  }
   const ref=db.doc('users/'+mobile);let ex=null;try{ex=await ref.get()}catch(x){}
   if(ex&&ex.exists)await ref.update({uid:cred.user.uid});
   else await ref.set({name,mobile,dept:'pending',reqDept:dept,shop,uid:cred.user.uid,joined:Date.now()});
@@ -960,7 +964,7 @@ function watchProfile(u){
  if(profUnsub){profUnsub();profUnsub=null}
  const m=u.email.split('@')[0];
  profUnsub=db.doc('users/'+m).onSnapshot(s=>{
-  if(!s.exists){if(!regging){me=null;stopData();st.textContent='';render()}return}
+  if(!s.exists){if(!regging){me=null;stopData();st.textContent='';render();showWait('تسجيلك لم يكتمل. اضغط «خروج» ثم «تسجيل جديد» وسجّل مرة أخرى بنفس رقم الجوال ونفس الرقم السري.')}return}
   const p=s.data();
   if(p.disabled){me=null;stopData();render();showWait('تم إيقاف هذا الحساب. راجع المدير.');return}
   if(p.dept==='pending'){me=null;stopData();render();showWait('أهلًا '+p.name+'. تم تسجيلك وطلبك بانتظار موافقة المدير، وهو يحدد قسمك وورشتك. ستدخل تلقائيًا بعد الموافقة.');return}
