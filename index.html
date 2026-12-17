@@ -50,8 +50,9 @@ nav small{opacity:.75;margin-inline-start:4px}
   <div class="hrow">
    <div><h1 id="h1">لوحة أعمال الورش</h1><p id="hsub">اختر قسمك وادخل باسمك ورقمك السري.</p></div>
    <div class="hbtn" id="hbtn" hidden>
+    <button class="ghost" id="b-bell" hidden aria-label="التنبيهات">🔔 التنبيهات<b class="bdg" id="bell-n" hidden></b></button>
     <button class="ghost" id="b-users" hidden>المستخدمون</button>
-    <button class="ghost" id="b-cfg" hidden>القوائم</button>
+    <button class="ghost" id="b-cfg" hidden>القوائم والمظهر</button>
     <button class="ghost" id="b-out">خروج</button>
     <button class="pri" id="add" hidden>+ عميل / طلب جديد</button>
    </div>
@@ -86,6 +87,9 @@ nav small{opacity:.75;margin-inline-start:4px}
 .t-in{background:#2f6f4f;color:#fff}
 .t-ask{background:#8a5a00;color:#fff}
 .t-al{background:var(--late);color:#fff}
+.dnl{display:grid;gap:8px;max-height:60vh;overflow:auto}
+.dnl .nitem{display:flex;width:100%}
+.dnl .nitem button[data-oj]{flex:1;text-align:start;padding:10px;min-height:44px;line-height:1.5}
 .nitem{display:inline-flex;align-items:stretch;border:1px solid var(--acc);border-radius:8px;overflow:hidden;background:var(--bg)}
 .nitem button{border:0;border-radius:0;background:transparent}
 .nitem button[data-dis]{border-inline-start:1px solid var(--acc);font-weight:700;padding:0 10px}
@@ -334,6 +338,13 @@ textarea{min-height:80px;resize:vertical}
  <div class="acts"><span></span><div><button type="button" id="w-x">إلغاء</button><button class="pri">تأكيد التحويل</button></div></div>
 </form></dialog>
 
+<dialog id="dn"><form method="dialog">
+ <h2>التنبيهات</h2>
+ <p class="hint">كل تنبيه يُغلق وحده بزر ✕ بعد الاطلاع عليه. الضغط على التنبيه يفتح الفايل.</p>
+ <div id="dn-list" class="dnl"></div>
+ <div class="acts"><span></span><button>إغلاق</button></div>
+</form></dialog>
+
 <dialog id="di"><form method="dialog">
  <h2 id="dit">صورة الفاتورة</h2>
  <p class="hint" id="di-h"></p>
@@ -378,6 +389,12 @@ textarea{min-height:80px;resize:vertical}
  <h2>القوائم المنسدلة</h2>
  <p class="hint">عنصر في كل سطر. هذه خيارات القوائم التي تُبنى عليها الإحصائيات.</p>
  <div id="dc-l" style="display:grid;gap:12px"></div>
+ <fieldset id="th-box"><legend>مظهر النظام (يطبَّق على الجميع)</legend>
+  <p class="hint">اختر ثيمًا جاهزًا أو حدّد ألوانك. التغيير يظهر فورًا للمعاينة، ويُحفظ مع زر الحفظ.</p>
+  <div id="th-pre" style="display:flex;flex-wrap:wrap;gap:8px"></div>
+  <div class="two"><label>اللون الرئيسي (الشريط العلوي)<input type="color" id="th-wal"></label><label>لون التمييز (الأزرار والتنبيهات)<input type="color" id="th-acc"></label></div>
+  <button type="button" id="th-reset">الرجوع للمظهر الأصلي</button>
+ </fieldset>
  <div class="acts"><span></span><div><button type="button" id="dc-x">إلغاء</button><button class="pri">حفظ القوائم</button></div></div>
 </form></dialog>
 <dialog id="dp"><form id="fp" method="dialog">
@@ -465,7 +482,7 @@ function tabsFor(){
  return[[me.dept,D[me.dept]?.n||''],...(['approval','production'].includes(me.dept)?[['egypt',egTab()]]:[]),...(me.dept==='purchasing'?[['buys','سجل المشتريات']]:[]),['att','حضوري وراتبي'],['fb','ملاحظات على النظام']];
 }
 const canUsers=()=>me&&(me.dept==='admin'||me.dept==='hr');
-const canEdit=j=>isAdmin()||(me&&ownerOf(j.stage)===me.dept);
+const canEdit=j=>isAdmin()||(!!me&&!j.inbox&&ownerOf(j.stage)===me.dept);
 const names=d=>users.filter(u=>d==='all'?u.dept!=='admin':u.dept===d).map(u=>u.name);
 
 /* ---------- login ---------- */
@@ -605,6 +622,7 @@ function stats(){
 }
 $('#stats').addEventListener('click',e=>{const r=e.target.closest('[data-job]');if(!r)return;const j=jobs.find(x=>x.id===r.dataset.job);if(j)openJob(j)});
 function render(){
+ try{notif()}catch(e){}
  const inn=!!me;
  $('#tiles').hidden=inn;$('#b-admin').hidden=inn;$('#hbtn').hidden=!inn;$('#tabs').hidden=!inn;$('#bar').hidden=true;
  $('#b-users').hidden=!canUsers();$('#b-users').textContent=pend.length&&isAdmin()?'المستخدمون ('+num(pend.length)+' بانتظار)':'المستخدمون';$('#b-cfg').hidden=!isAdmin();
@@ -656,7 +674,8 @@ function askAction(title,listKey,cur,o={}){
  return new Promise(res=>{
   $('#dat').textContent=title;
   $('#da-sl').hidden=!cur;
-  if(cur)$('#da-s').innerHTML=DK.map(k=>`<optgroup label="${D[k].n}">${D[k].own.filter(s=>s!==cur).map(s=>`<option value="${s}">${D[k].n}: ${ST[s].n}</option>`).join('')}</optgroup>`).join('');
+  if(cur&&o.targets)$('#da-s').innerHTML=o.targets.map(t=>`<option value="${t.s}">${esc(t.l)}</option>`).join('');
+  else if(cur)$('#da-s').innerHTML=DK.map(k=>`<optgroup label="${D[k].n}">${D[k].own.filter(s=>s!==cur).map(s=>`<option value="${s}">${D[k].n}: ${ST[s].n}</option>`).join('')}</optgroup>`).join('');
   $('#da-rl').hidden=!listKey;
   $('#da-r').innerHTML=(cfg[listKey]||[]).map(x=>`<option>${esc(x)}</option>`).join('');
   $('#da-d').value=today();$('#da-n').value='';$('#da-nt').textContent=o.note||'ملاحظة';$('#da-dl').hidden=!!o.noDate;$('#da-n').required=!!o.req;
@@ -676,7 +695,10 @@ async function saveJob(j){
 async function refer(id){
  const j=jobs.find(x=>x.id===id);if(!j||!canEdit(j))return;
  if(j.inbox){toast('هذا الطلب في الوارد — اقبله أولًا');return}
- const r=await askAction('إحالة — '+(j.customer||''),'',j.stage,{note:'ما الجديد / المطلوب',noDate:true});if(!r||!ST[r.s])return;
+ const ENT={approval:'lead',production:'queued',purchasing:'purchase',delivery:'ready'},od=ownerOf(j.stage);
+ const entryOf=k=>{const L=(j.log||[]).map(l=>l.s).filter(x=>ST[x]&&ownerOf(x)===k&&x!=='done');return L.length?L[L.length-1]:ENT[k]};
+ const targets=DK.filter(k=>k!==od).map(k=>({s:entryOf(k),l:D[k].n}));
+ const r=await askAction('إحالة — '+(j.customer||''),'',j.stage,{note:'ما الجديد / المطلوب',noDate:true,targets});if(!r||!ST[r.s])return;
  const entry={s:r.s,t:r.t,by:me.name,rf:1,from:j.stage};if(r.n)entry.n=r.n;
  const upd={stage:r.s,updated:Date.now(),log:[...(j.log||[]),entry],rejected:null};
  const fd=ownerOf(j.stage),td=ownerOf(r.s);
@@ -736,7 +758,7 @@ function openJob(j){
  const legacyNew=!j&&me.dept==='production';
  $('#djt').textContent=j?(ed?'تعديل الطلب':'عرض الطلب'):legacyNew?'تسجيل ملف قديم في الإنتاج':'عميل / طلب جديد';
  $('#f-stage').innerHTML=(legacyNew?['queued','work']:ORDER).map(x=>`<option value="${x}">${ST[x].n}</option>`).join('');
- $('#f-ro').hidden=ed;if(!ed)$('#f-ro').textContent=isViewer()?'اطلاع فقط — لا يمكن التعديل من هذا الحساب.':'للعرض فقط — هذا الطلب الآن عند قسم '+D[ownerOf(j.stage)].n+'.';
+ $('#f-ro').hidden=ed;if(!ed)$('#f-ro').textContent=isViewer()?'اطلاع فقط — لا يمكن التعديل من هذا الحساب.':(j.inbox&&canAcc(j)?'هذا الطلب في الوارد — اطّلع عليه ثم اقبله من البطاقة لتتمكن من التعديل.':'للعرض فقط — هذا الطلب الآن عند قسم '+D[ownerOf(j.stage)].n+' وهو المسؤول عن تعديله.');
  fillSelects(j);
  const g=k=>j?.[k]??'';
  $('#f-customer').value=g('customer');$('#f-phone').value=g('phone');$('#f-title').value=g('title');$('#f-notes').value=g('notes');
@@ -831,18 +853,8 @@ function techOpts(sel,shop,cur){
  sel.innerHTML='<option value="">—</option>'+(a.length?`<optgroup label="فنيو ${esc(shop)}">${a.map(n=>`<option>${esc(n)}</option>`).join('')}</optgroup>`:'')+(b.length?`<optgroup label="${a.length?'فنيون آخرون':'الفنيون'}">${b.map(n=>`<option>${esc(n)}</option>`).join('')}</optgroup>`:'');
  sel.value=cur||'';
 }
-function barExtras(isS){
- const board=!isS&&(DK.includes(view)||view==='all');
- const sh=[...new Set([...(cfg.shops||[]),...jobs.map(j=>j.shop).filter(Boolean)])];
- if(fShop&&!sh.includes(fShop))fShop='';
- $('#fshop').innerHTML='<option value="">كل الورش</option>'+sh.map(x=>`<option ${x===fShop?'selected':''}>${esc(x)}</option>`).join('');
- const tn=techNames();if(fTech&&!tn.includes(fTech))fTech='';
- $('#ftech').innerHTML='<option value="">كل الفنيين</option>'+tn.map(x=>`<option ${x===fTech?'selected':''}>${esc(x)}</option>`).join('');
- $('#fshop').hidden=$('#ftech').hidden=!board;
- const showSum=board&&['production','approval','all'].includes(view);
- const act=jobs.filter(j=>['queued','work'].includes(j.stage)&&j.shop);
- $('#shopsum').hidden=!showSum||!act.length;
- if(showSum)$('#shopsum').innerHTML='<span style="font-size:13px;color:var(--mute);align-self:center">في الورش الآن:</span>'+sh.map(x=>{const n=act.filter(j=>j.shop===x).length;return n?`<button type="button" data-fs="${esc(x)}" aria-pressed="${x===fShop}">${esc(x)} ${num(n)}</button>`:''}).join('');
+function notif(){
+ if(!me){$('#b-bell').hidden=true;return}
  // notifications
  const N=[];
  if(!isViewer()){
@@ -855,12 +867,30 @@ function barExtras(isS){
    if(a.rep&&!a.seen&&a.fd===mk)N.push(`<button type="button" data-oj="${esc(j.id)}">↩ وصل رد ${esc(DN(a.to))}: ${esc(j.customer||'')}</button>`);
   }));
  }
- $('#nbar').hidden=isS||!N.length;
- if(N.length)$('#nbar').innerHTML='<b>تنبيهات ('+num(N.length)+'):</b> '+N.slice(0,15).join('')+(N.length>15?' <span>و'+num(N.length-15)+' أخرى — أغلق ما اطّلعت عليه لتظهر البقية</span>':'');
+ window.__N=N;
+ $('#b-bell').hidden=!me||isViewer()||!isStaff();$('#bell-n').hidden=!N.length;$('#bell-n').textContent=num(N.length);
+ if($('#dn').open)bellList();
+}
+function barExtras(isS){
+ $('#nbar').hidden=true;
+ const board=!isS&&(DK.includes(view)||view==='all');
+ const sh=[...new Set([...(cfg.shops||[]),...jobs.map(j=>j.shop).filter(Boolean)])];
+ if(fShop&&!sh.includes(fShop))fShop='';
+ $('#fshop').innerHTML='<option value="">كل الورش</option>'+sh.map(x=>`<option ${x===fShop?'selected':''}>${esc(x)}</option>`).join('');
+ const tn=techNames();if(fTech&&!tn.includes(fTech))fTech='';
+ $('#ftech').innerHTML='<option value="">كل الفنيين</option>'+tn.map(x=>`<option ${x===fTech?'selected':''}>${esc(x)}</option>`).join('');
+ $('#fshop').hidden=$('#ftech').hidden=!board;
+ const showSum=board&&['production','approval','all'].includes(view);
+ const act=jobs.filter(j=>['queued','work'].includes(j.stage)&&j.shop);
+ $('#shopsum').hidden=!showSum||!act.length;
+ if(showSum)$('#shopsum').innerHTML='<span style="font-size:13px;color:var(--mute);align-self:center">في الورش الآن:</span>'+sh.map(x=>{const n=act.filter(j=>j.shop===x).length;return n?`<button type="button" data-fs="${esc(x)}" aria-pressed="${x===fShop}">${esc(x)} ${num(n)}</button>`:''}).join('');
 }
 $('#fshop').addEventListener('change',e=>{fShop=e.target.value;render()});
 $('#ftech').addEventListener('change',e=>{fTech=e.target.value;render()});
 $('#shopsum').addEventListener('click',e=>{const b=e.target.closest('[data-fs]');if(!b)return;fShop=fShop===b.dataset.fs?'':b.dataset.fs;render()});
+function bellList(){const N=(window.__N||[]).map(x=>x.startsWith('<span')?x:`<span class="nitem">${x}</span>`);$('#dn-list').innerHTML=N.join('')||'<p class="empty">لا توجد تنبيهات</p>'}
+$('#b-bell').addEventListener('click',()=>{bellList();$('#dn').showModal()});
+$('#dn-list').addEventListener('click',e=>{const d=e.target.closest('[data-dis]');if(d){dismissAl(d.dataset.dis);return}const b=e.target.closest('[data-oj]');if(!b)return;const j=jobs.find(x=>x.id===b.dataset.oj);if(j){$('#dn').close();openJob(j)}});
 $('#nbar').addEventListener('click',e=>{const d=e.target.closest('[data-dis]');if(d){dismissAl(d.dataset.dis);return}const b=e.target.closest('[data-oj]');if(!b)return;const j=jobs.find(x=>x.id===b.dataset.oj);if(j)openJob(j)});
 async function jUpd(j,upd,msg){
  if(db){try{await db.doc('jobs/'+j.id).update(upd)}catch(e){toast('تعذر الحفظ، حاول مرة أخرى');return false}}
@@ -1091,14 +1121,26 @@ $('#b-cfg').addEventListener('click',()=>{
  document.querySelectorAll('#dc-l textarea').forEach(t=>t.value=(cfg[t.dataset.k]||[]).join('\n'));
  $('#dc').showModal();
 });
+const THEMES=[['خشبي جوزي (الأصلي)','#4a2c1a','#e8562a'],['كحلي وذهبي','#1f2f4a','#c9952a'],['زيتوني','#33402a','#d9822b'],['فحمي وأخضر','#2b2b2e','#1f8a70'],['عنابي','#5a1e2a','#d4a24c'],['أزرق بحري','#123c52','#e06b3c']];
+function applyTheme(t){const R=document.documentElement.style;if(t&&t.wal){R.setProperty('--wal',t.wal);R.setProperty('--acc',t.acc)}else{R.removeProperty('--wal');R.removeProperty('--acc')}}
+try{applyTheme(JSON.parse(localStorage.getItem('wbTheme')))}catch(e){}
+let thDraft=null;
+function thUI(){const t=thDraft||{wal:'#4a2c1a',acc:'#e8562a'};$('#th-wal').value=t.wal;$('#th-acc').value=t.acc;
+ $('#th-pre').innerHTML=THEMES.map(([n,w,a],i)=>`<button type="button" data-th="${i}" style="display:inline-flex;gap:6px;align-items:center"><span style="width:18px;height:18px;border-radius:4px;background:${w}"></span><span style="width:18px;height:18px;border-radius:4px;background:${a}"></span>${n}</button>`).join('')}
+$('#th-pre').addEventListener('click',e=>{const b=e.target.closest('[data-th]');if(!b)return;const [,w,a]=THEMES[+b.dataset.th];thDraft={wal:w,acc:a};thUI();applyTheme(thDraft)});
+['th-wal','th-acc'].forEach(id=>$('#'+id).addEventListener('input',()=>{thDraft={wal:$('#th-wal').value,acc:$('#th-acc').value};applyTheme(thDraft)}));
+$('#th-reset').addEventListener('click',()=>{thDraft=null;thUI();applyTheme(null)});
+$('#b-cfg').addEventListener('click',()=>{thDraft=cfg.theme||null;thUI()});
+$('#dc').addEventListener('close',()=>applyTheme(cfg.theme));
 $('#dc-x').addEventListener('click',()=>$('#dc').close());
 $('#fc').addEventListener('submit',async e=>{
  e.preventDefault();
  const n={...cfg};
  document.querySelectorAll('#dc-l textarea').forEach(t=>n[t.dataset.k]=[...new Set(t.value.split('\n').map(x=>x.trim()).filter(Boolean))]);
+ n.theme=thDraft||null;
  if(db){try{await db.doc('config/lists').set(n)}catch(x){toast('تعذر حفظ القوائم');return}}
- else{cfg=n;render()}
- $('#dc').close();toast('تم حفظ القوائم');
+ cfg=n;applyTheme(cfg.theme);if(!db)render();
+ $('#dc').close();toast('تم حفظ القوائم والمظهر');
 });
 
 /* ---------- board ---------- */
@@ -1306,7 +1348,7 @@ const st=$('#st');
 function stopData(){dataUnsubs.forEach(f=>{try{f()}catch(e){}});dataUnsubs=[];stopPeople();jobs=[];users=[];egypt=[];buys=[];seenIds=new Set()}
 function startData(){
  const fail=()=>{st.textContent='تعذر قراءة البيانات. أعد فتح الصفحة.'};
- dataUnsubs.push(db.doc('config/lists').onSnapshot(s=>{if(s.exists)cfg={...DEF,...s.data()};render()},()=>{}));
+ dataUnsubs.push(db.doc('config/lists').onSnapshot(s=>{if(s.exists)cfg={...DEF,...s.data()};applyTheme(cfg.theme);try{localStorage.setItem('wbTheme',JSON.stringify(cfg.theme||null))}catch(e){}render()},()=>{}));
  if(!isStaff()&&me.dept!=='hr')return;
  dataUnsubs.push(db.collection('users').onSnapshot(s=>{const all=s.docs.map(d=>({...d.data(),id:d.id})).filter(u=>!u.disabled);users=all.filter(u=>u.dept!=='pending');pend=all.filter(u=>u.dept==='pending');if($('#du').open)uList();render()},fail));
  if(!isStaff()){loaded=true;st.textContent='';return}
