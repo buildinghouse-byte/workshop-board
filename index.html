@@ -895,7 +895,7 @@ $('#fbv').addEventListener('click',async e=>{
 });
 
 /* ---------- Egypt orders ---------- */
-const canEg=()=>me&&(me.dept==='production'||me.dept==='approval'||isAdmin());
+const canEg=()=>me&&(me.dept==='production'||isAdmin());
 let egPre='';
 const ESTAT={ordered:'تم الطلب',shipped:'تم الشحن',arrived:'وصل'};
 const egWait=()=>egypt.filter(e=>e.status!=='arrived');
