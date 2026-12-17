@@ -57,6 +57,7 @@ nav small{opacity:.75;margin-inline-start:4px}
    </div>
   </div>
   <div class="tiles" id="tiles"></div>
+  <div class="tile" id="waitbox" hidden style="margin-bottom:28px"><h2>بانتظار الموافقة</h2><p id="wait-t"></p><button type="button" id="wait-out" style="justify-self:start">خروج</button></div>
   <div id="b-admin"></div>
   <nav id="tabs" aria-label="أقسام المدير" hidden></nav>
  </div>
@@ -285,6 +286,9 @@ textarea{min-height:80px;resize:vertical}
 <dialog id="du"><form id="fu" method="dialog">
  <h2>المستخدمون والصلاحيات</h2>
  <p class="hint">كل عامل يسجّل نفسه من الصفحة الرئيسية برقم جواله. هنا تعدّل الاسم والقسم والورشة. إيقاف الحساب للمدير فقط.</p>
+ <h3 id="ulp-h" hidden style="font-size:17px">بانتظار الموافقة</h3>
+ <ul id="ulp" style="list-style:none;margin:0;padding:0;display:grid;gap:8px"></ul>
+ <h3 style="font-size:17px">العاملون</h3>
  <ul id="ul"></ul>
  <fieldset id="u-form" hidden><legend id="u-leg">تعديل</legend>
   <div class="two">
@@ -423,8 +427,8 @@ $('#fr').addEventListener('submit',async e=>{
   catch(x){regging=false;b.disabled=false;return err(x.code==='auth/email-already-in-use'?'رقم الجوال مسجّل من قبل. استخدم «الدخول».':x.code==='auth/network-request-failed'?'تعذر الاتصال. تحقق من الإنترنت.':'تعذر التسجيل، حاول مرة أخرى.')}
   const ref=db.doc('users/'+mobile);let ex=null;try{ex=await ref.get()}catch(x){}
   if(ex&&ex.exists)await ref.update({uid:cred.user.uid});
-  else await ref.set({name,mobile,dept,shop,uid:cred.user.uid,joined:Date.now()});
-  regging=false;$('#dr').close();toast('أهلًا '+name+'، تم تسجيلك');
+  else await ref.set({name,mobile,dept:'pending',reqDept:dept,shop,uid:cred.user.uid,joined:Date.now()});
+  regging=false;$('#dr').close();toast('تم تسجيلك، بانتظار الموافقة');
   watchProfile(cred.user);
  }catch(x){regging=false;err('تعذر حفظ بياناتك، حاول مرة أخرى.')}
  b.disabled=false;
@@ -512,7 +516,7 @@ function stats(){
 function render(){
  const inn=!!me;
  $('#tiles').hidden=inn;$('#b-admin').hidden=inn;$('#hbtn').hidden=!inn;$('#tabs').hidden=!inn;$('#bar').hidden=true;
- $('#b-users').hidden=!canUsers();$('#b-cfg').hidden=!isAdmin();
+ $('#b-users').hidden=!canUsers();$('#b-users').textContent=pend.length&&isAdmin()?'المستخدمون ('+num(pend.length)+' بانتظار)':'المستخدمون';$('#b-cfg').hidden=!isAdmin();
  ['board','stats','hrbox','attv','hratt','dedv','fbv'].forEach(id=>$('#'+id).hidden=true);
  if(!inn){
   $('#h1').textContent='لوحة أعمال الورش';$('#hsub').textContent='ادخل برقم جوالك ورقمك السري.';
@@ -693,6 +697,8 @@ let uEdit=null;
 function uOpts(){$('#u-d').innerHTML=[...DK,'hr',...(isAdmin()?['admin']:[])].map(k=>`<option value="${k}">${DNAME(k)}</option>`).join('');$('#u-w').innerHTML='<option value="">—</option>'+(cfg.shops||[]).map(x=>`<option>${esc(x)}</option>`).join('')}
 function uList(){
  const order=[...DK,'hr','admin'];
+ $('#ulp').innerHTML=pend.map(u=>`<li><span><b>${esc(u.name)}</b> <small>— يطلب: ${esc(D[u.reqDept]?.n||'')}${u.shop?' — '+esc(u.shop):''} — ${esc(u.id)}</small></span>${isAdmin()?`<button type="button" class="pri" data-ua="${esc(u.id)}">قبول</button><button type="button" data-ue="${esc(u.id)}">قبول بقسم آخر</button><button type="button" class="del" data-ur="${esc(u.id)}">رفض</button>`:'<small>موافقة المدير</small>'}</li>`).join('');
+ $('#ulp-h').hidden=!pend.length;
  $('#ul').innerHTML=[...users].sort((a,b)=>order.indexOf(a.dept)-order.indexOf(b.dept)).map(u=>{const lock=!isAdmin()&&u.dept==='admin';return `<li><span><b>${esc(u.name)}</b> <small>— ${esc(DNAME(u.dept))}${u.shop?' — '+esc(u.shop):''} — ${esc(u.id)}</small></span>${lock?'':`<button type="button" data-ue="${esc(u.id)}">تعديل</button>`}${isAdmin()&&u.id!==me.id?`<button type="button" class="del" data-ur="${esc(u.id)}">إيقاف الحساب</button>`:''}</li>`}).join('')||'<li>لا توجد أسماء بعد.</li>';
 }
 function uReset(){uEdit=null;$('#u-form').hidden=true;$('#u-e').textContent=''}
@@ -700,18 +706,19 @@ const openUsers=()=>{if(!canUsers())return;uOpts();uReset();uList();$('#du').sho
 $('#b-users').addEventListener('click',openUsers);$('#hr-open').addEventListener('click',openUsers);
 $('#u-x').addEventListener('click',()=>$('#du').close());
 $('#u-c').addEventListener('click',uReset);
-$('#ul').addEventListener('click',async e=>{
- const ed=e.target.closest('[data-ue]'),rm=e.target.closest('[data-ur]');
- if(ed){const u=users.find(x=>x.id===ed.dataset.ue);if(!u)return;uEdit=u.id;$('#u-form').hidden=false;$('#u-leg').textContent='تعديل: '+u.name+' — '+u.id;$('#u-n').value=u.name;$('#u-d').value=u.dept;$('#u-w').value=u.shop||'';$('#u-n').focus();return}
+$('#du').addEventListener('click',async e=>{if(!e.target.closest('#ulp,#ul'))return;
+ const ed=e.target.closest('[data-ue]'),rm=e.target.closest('[data-ur]'),ac=e.target.closest('[data-ua]');
+ if(ac){const u=pend.find(x=>x.id===ac.dataset.ua);if(!isAdmin()||!u||!DK.includes(u.reqDept))return;try{await db.doc('users/'+u.id).update({dept:u.reqDept});toast('تم قبول '+u.name)}catch(x){toast('تعذر القبول')}return}
+ if(ed){const u=[...users,...pend].find(x=>x.id===ed.dataset.ue);if(!u)return;uEdit=u.id;$('#u-form').hidden=false;$('#u-leg').textContent='تعديل: '+u.name+' — '+u.id;$('#u-n').value=u.name;$('#u-d').value=u.dept==='pending'?(u.reqDept||'approval'):u.dept;$('#u-w').value=u.shop||'';$('#u-n').focus();return}
  if(rm){
-  const u=users.find(x=>x.id===rm.dataset.ur);if(!u||!isAdmin()||u.id===me.id)return;
+  const u=[...users,...pend].find(x=>x.id===rm.dataset.ur);if(!u||!isAdmin()||u.id===me.id)return;
   if(!rm.classList.contains('sure')){rm.classList.add('sure');rm.textContent='تأكيد الإيقاف';return}
   try{await db.doc('users/'+u.id).update({disabled:true,disabledBy:me.name,disabledAt:Date.now()});toast('تم إيقاف حساب '+u.name)}catch(x){toast('تعذر الإيقاف')}
  }
 });
 $('#u-s').addEventListener('click',async()=>{
  const name=$('#u-n').value.trim(),dept=$('#u-d').value,shop=$('#u-w').value;
- const old=users.find(u=>u.id===uEdit);if(!old||!canUsers())return;
+ const old=[...users,...pend].find(u=>u.id===uEdit);if(!old||!canUsers()||(old.dept==='pending'&&!isAdmin()))return;
  if(!isAdmin()&&(dept==='admin'||old.dept==='admin'))return;
  if(!name){$('#u-e').textContent='اكتب الاسم.';return}
  if(old.dept==='admin'&&dept!=='admin'&&users.filter(x=>x.dept==='admin').length<2){$('#u-e').textContent='لا بد من مدير واحد على الأقل.';return}
@@ -884,22 +891,26 @@ $('#fbv').addEventListener('click',async e=>{
 
 /* ---------- data (Firebase) ---------- */
 const FB={apiKey:"AIzaSyC3AXlPL43nGuat-8sUTgw_6WmKUrQ88Yg",authDomain:"workshop-board-58edc.firebaseapp.com",projectId:"workshop-board-58edc",storageBucket:"workshop-board-58edc.firebasestorage.app",messagingSenderId:"688797261739",appId:"1:688797261739:web:d0d583666677b3e02f3cee"};
-let auth=null,regging=false,profUnsub=null,dataUnsubs=[];
+let pend=[],auth=null,regging=false,profUnsub=null,dataUnsubs=[];
 const st=$('#st');
 function stopData(){dataUnsubs.forEach(f=>{try{f()}catch(e){}});dataUnsubs=[];stopPeople();jobs=[];users=[]}
 function startData(){
  const fail=()=>{st.textContent='تعذر قراءة البيانات. أعد فتح الصفحة.'};
  dataUnsubs.push(db.doc('config/lists').onSnapshot(s=>{if(s.exists)cfg={...DEF,...s.data()};render()},()=>{}));
- dataUnsubs.push(db.collection('users').onSnapshot(s=>{users=s.docs.map(d=>({...d.data(),id:d.id})).filter(u=>!u.disabled);if($('#du').open)uList();render()},fail));
+ dataUnsubs.push(db.collection('users').onSnapshot(s=>{const all=s.docs.map(d=>({...d.data(),id:d.id})).filter(u=>!u.disabled);users=all.filter(u=>u.dept!=='pending');pend=all.filter(u=>u.dept==='pending');if($('#du').open)uList();render()},fail));
  dataUnsubs.push(db.collection('jobs').onSnapshot(s=>{loaded=true;st.textContent='';jobs=s.docs.map(d=>({...d.data(),id:d.id})).map(j=>ST[j.stage]?j:{...j,stage:j.stage==='measured'?'awaitpay':'lead'});render()},fail));
 }
+function showWait(t){$('#tiles').hidden=true;$('#waitbox').hidden=false;$('#wait-t').textContent=t}
+$('#wait-out').addEventListener('click',async()=>{try{await auth.signOut()}catch(x){}$('#waitbox').hidden=true;render()});
 function watchProfile(u){
  if(profUnsub){profUnsub();profUnsub=null}
  const m=u.email.split('@')[0];
  profUnsub=db.doc('users/'+m).onSnapshot(s=>{
   if(!s.exists){if(!regging){me=null;stopData();st.textContent='';render()}return}
   const p=s.data();
-  if(p.disabled){me=null;stopData();render();st.textContent='تم إيقاف هذا الحساب. راجع المدير.';return}
+  if(p.disabled){me=null;stopData();render();showWait('تم إيقاف هذا الحساب. راجع المدير.');return}
+  if(p.dept==='pending'){me=null;stopData();render();showWait('أهلًا '+p.name+'. تم تسجيلك وطلبك للانضمام إلى «'+(D[p.reqDept]?.n||'')+'» بانتظار موافقة المدير. ستدخل قسمك تلقائيًا بعد الموافقة.');return}
+  $('#waitbox').hidden=true;
   const first=!me;me={...p,id:m};
   if(first){st.textContent='';startData()}
   applySession();
@@ -911,7 +922,7 @@ else{
  firebase.initializeApp(FB);auth=firebase.auth();db=firebase.firestore();
  st.textContent='';
  auth.onAuthStateChanged(u=>{
-  if(!u){if(profUnsub){profUnsub();profUnsub=null}me=null;stopData();render();return}
+  if(!u){if(profUnsub){profUnsub();profUnsub=null}me=null;stopData();$('#waitbox').hidden=true;render();return}
   watchProfile(u);
  });
 }
