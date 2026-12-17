@@ -204,7 +204,7 @@ textarea{min-height:80px;resize:vertical}
  <p class="hint">سجّل نفسك مرة واحدة، وبعدها تدخل برقم جوالك ورقمك السري. لا تعطِ رقمك السري لأحد.</p>
  <label>الاسم الكامل<input id="r-n" required autocomplete="off"></label>
  <label>رقم الجوال<input id="r-m" inputmode="tel" required autocomplete="off"></label>
- <label>نوع الحساب<select id="r-d" required></select></label>
+ <label>مكان العمل<select id="r-d" required></select></label>
  <p class="hint" style="margin:0">القسم والورشة يحددهما المدير عند الموافقة على تسجيلك.</p>
  <div class="two">
   <label>رقم سري (٦ أرقام أو أكثر)<input id="r-p" type="password" inputmode="numeric" autocomplete="new-password" required></label>
@@ -375,8 +375,8 @@ const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearT
 const isLate=j=>j.due&&j.due<today()&&j.stage!=='done';
 const lastLog=j=>(j.log||[]).slice(-1)[0];
 const isAdmin=()=>me&&me.dept==='admin';
-const DNAME=k=>k==='admin'?'المدير':k==='hr'?'الموارد البشرية':k==='worker'?'فني':(D[k]?.n||'');
-const REGK=['worker','hr'];
+const DNAME=k=>k==='admin'?'المدير':k==='hr'?'الموارد البشرية':k==='worker'?'فني':k==='office'?'الإدارة':k==='factory'?'المصنع':(D[k]?.n||'');
+const REGK=['office','factory'];
 const isStaff=()=>me&&(DK.includes(me.dept)||me.dept==='admin');
 function egTab(){const n=(typeof egypt!=='undefined'?egypt:[]).filter(e=>e.status!=='arrived').length;return 'طلبات مصر'+(n?' ('+num(n)+')':'')}
 function tabsFor(){
@@ -418,7 +418,7 @@ $('#fr').addEventListener('submit',async e=>{
  const err=t=>{$('#r-e').textContent=t};
  if(name.length<3)return err('اكتب اسمك الكامل.');
  if(!/^\d{9,15}$/.test(mobile))return err('اكتب رقم جوال صحيح.');
- if(!REGK.includes(dept))return err('اختر نوع الحساب.');
+ if(!REGK.includes(dept))return err('اختر مكان العمل.');
  if(!/^\d{6,}$/.test(pin))return err('الرقم السري ٦ أرقام أو أكثر.');
  if(pin!==pin2)return err('الرقمان السريان غير متطابقين.');
  if(!auth)return err('تعذر الاتصال. تحقق من الإنترنت.');
@@ -698,10 +698,10 @@ $('#f-del').addEventListener('click',async e=>{
 
 /* ---------- users (admin) ---------- */
 let uEdit=null;
-function uOpts(){$('#u-d').innerHTML=['worker',...DK,'hr',...(isAdmin()?['admin']:[])].map(k=>`<option value="${k}">${DNAME(k)}</option>`).join('');$('#u-w').innerHTML='<option value="">—</option>'+(cfg.shops||[]).map(x=>`<option>${esc(x)}</option>`).join('')}
+function uOpts(){$('#u-d').innerHTML='<option value="">— اختر —</option>'+['worker',...DK,'hr',...(isAdmin()?['admin']:[])].map(k=>`<option value="${k}">${DNAME(k)}</option>`).join('');$('#u-w').innerHTML='<option value="">—</option>'+(cfg.shops||[]).map(x=>`<option>${esc(x)}</option>`).join('')}
 function uList(){
  const order=['worker',...DK,'hr','admin'];
- $('#ulp').innerHTML=pend.map(u=>`<li><span><b>${esc(u.name)}</b> <small>— سجّل كـ: ${esc(DNAME(u.reqDept))}${u.shop?' — '+esc(u.shop):''} — ${esc(u.id)}</small></span>${isAdmin()?`<button type="button" class="pri" data-ua="${esc(u.id)}">قبول</button><button type="button" data-ue="${esc(u.id)}">قبول مع تحديد القسم والورشة</button><button type="button" class="del" data-ur="${esc(u.id)}">رفض</button>`:'<small>موافقة المدير</small>'}</li>`).join('');
+ $('#ulp').innerHTML=pend.map(u=>`<li><span><b>${esc(u.name)}</b> <small>— سجّل كـ: ${esc(DNAME(u.reqDept))}${u.shop?' — '+esc(u.shop):''} — ${esc(u.id)}</small></span>${isAdmin()?`<button type="button" class="pri" data-ue="${esc(u.id)}">قبول وتحديد القسم والورشة</button><button type="button" class="del" data-ur="${esc(u.id)}">رفض</button>`:'<small>موافقة المدير</small>'}</li>`).join('');
  $('#ulp-h').hidden=!pend.length;
  $('#ul').innerHTML=[...users].sort((a,b)=>order.indexOf(a.dept)-order.indexOf(b.dept)).map(u=>{const lock=!isAdmin()&&u.dept==='admin';return `<li><span><b>${esc(u.name)}</b> <small>— ${esc(DNAME(u.dept))}${u.shop?' — '+esc(u.shop):''} — ${esc(u.id)}</small></span>${lock?'':`<button type="button" data-ue="${esc(u.id)}">تعديل</button>`}${isAdmin()&&u.id!==me.id?`<button type="button" class="del" data-ur="${esc(u.id)}">إيقاف الحساب</button>`:''}</li>`}).join('')||'<li>لا توجد أسماء بعد.</li>';
 }
@@ -713,7 +713,7 @@ $('#u-c').addEventListener('click',uReset);
 $('#du').addEventListener('click',async e=>{if(!e.target.closest('#ulp,#ul'))return;
  const ed=e.target.closest('[data-ue]'),rm=e.target.closest('[data-ur]'),ac=e.target.closest('[data-ua]');
  if(ac){const u=pend.find(x=>x.id===ac.dataset.ua);if(!isAdmin()||!u||!(REGK.includes(u.reqDept)||DK.includes(u.reqDept)))return;try{await db.doc('users/'+u.id).update({dept:u.reqDept});toast('تم قبول '+u.name)}catch(x){toast('تعذر القبول')}return}
- if(ed){const u=[...users,...pend].find(x=>x.id===ed.dataset.ue);if(!u)return;uEdit=u.id;$('#u-form').hidden=false;$('#u-leg').textContent='تعديل: '+u.name+' — '+u.id;$('#u-n').value=u.name;$('#u-d').value=u.dept==='pending'?(u.reqDept||'approval'):u.dept;$('#u-w').value=u.shop||'';$('#u-n').focus();return}
+ if(ed){const u=[...users,...pend].find(x=>x.id===ed.dataset.ue);if(!u)return;uEdit=u.id;$('#u-form').hidden=false;$('#u-leg').textContent='تعديل: '+u.name+' — '+u.id;$('#u-n').value=u.name;$('#u-d').value=u.dept==='pending'?(u.reqDept==='factory'?'worker':''):u.dept;$('#u-w').value=u.shop||'';$('#u-n').focus();return}
  if(rm){
   const u=[...users,...pend].find(x=>x.id===rm.dataset.ur);if(!u||!isAdmin()||u.id===me.id)return;
   if(!rm.classList.contains('sure')){rm.classList.add('sure');rm.textContent='تأكيد الإيقاف';return}
@@ -725,6 +725,7 @@ $('#u-s').addEventListener('click',async()=>{
  const old=[...users,...pend].find(u=>u.id===uEdit);if(!old||!canUsers()||(old.dept==='pending'&&!isAdmin()))return;
  if(!isAdmin()&&(dept==='admin'||old.dept==='admin'))return;
  if(!name){$('#u-e').textContent='اكتب الاسم.';return}
+ if(!dept){$('#u-e').textContent='اختر القسم.';return}
  if(old.dept==='admin'&&dept!=='admin'&&users.filter(x=>x.dept==='admin').length<2){$('#u-e').textContent='لا بد من مدير واحد على الأقل.';return}
  try{await db.doc('users/'+old.id).update({name,dept,shop});toast('تم حفظ '+name);uReset()}catch(x){$('#u-e').textContent='تعذر الحفظ.'}
 });
