@@ -375,13 +375,15 @@ const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearT
 const isLate=j=>j.due&&j.due<today()&&j.stage!=='done';
 const lastLog=j=>(j.log||[]).slice(-1)[0];
 const isAdmin=()=>me&&me.dept==='admin';
-const DNAME=k=>k==='admin'?'المدير':k==='hr'?'الموارد البشرية':k==='worker'?'فني':k==='office'?'الإدارة':k==='factory'?'المصنع':(D[k]?.n||'');
+const DNAME=k=>k==='admin'?'المدير':k==='hr'?'الموارد البشرية':k==='worker'?'فني':k==='viewer'?'المدير التنفيذي (اطلاع فقط)':k==='office'?'الإدارة':k==='factory'?'المصنع':(D[k]?.n||'');
 const REGK=['office','factory'];
-const isStaff=()=>me&&(DK.includes(me.dept)||me.dept==='admin');
+const isStaff=()=>me&&(DK.includes(me.dept)||me.dept==='admin'||me.dept==='viewer');
+const isViewer=()=>me&&me.dept==='viewer';
 function egTab(){const n=(typeof egypt!=='undefined'?egypt:[]).filter(e=>e.status!=='arrived').length;return 'طلبات مصر'+(n?' ('+num(n)+')':'')}
 function tabsFor(){
  if(!me)return[];
  if(isAdmin())return[...DK.map(k=>[k,D[k].n]),['all','كل المراحل'],['stats','الإحصائيات'],['egypt',egTab()],['hratt','التأخير والحضور'],['ded','الخصومات'],['fb','ملاحظات النظام']];
+ if(isViewer())return[['stats','الإحصائيات'],...DK.map(k=>[k,D[k].n]),['all','كل المراحل'],['egypt',egTab()],['fb','ملاحظات على النظام']];
  if(me.dept==='worker'||!DK.includes(me.dept)&&me.dept!=='hr')return[['att','حضوري وراتبي'],['fb','ملاحظات على النظام']];
  if(me.dept==='hr')return[['hr','الأسماء'],['hratt','التأخير والحضور'],['ded','الخصومات'],['att','حضوري وراتبي'],['fb','ملاحظات على النظام']];
  return[[me.dept,D[me.dept]?.n||''],...(['approval','production'].includes(me.dept)?[['egypt',egTab()]]:[]),['att','حضوري وراتبي'],['fb','ملاحظات على النظام']];
@@ -491,31 +493,31 @@ function card(j){
 }
 function bars(obj,cls=''){const e=Object.entries(obj).filter(x=>x[1]).sort((a,b)=>b[1]-a[1]);if(!e.length)return '<p class="none">لا توجد بيانات في هذه الفترة</p>';const mx=e[0][1];return e.map(([k,v])=>`<div class="row ${cls}"><span>${esc(k)}</span><i style="width:${v/mx*100}%"></i><b>${num(v)}</b></div>`).join('')}
 const tally=(arr,f)=>arr.reduce((o,x)=>{const k=f(x);if(k)o[k]=(o[k]||0)+1;return o},{});
+const dueLeft=j=>j.due?Math.round((new Date(j.due+'T00:00')-new Date(today()+'T00:00'))/864e5):null;
+const sitDays=j=>Math.floor((Date.now()-(sinceDept(j)||j.created||Date.now()))/864e5);
+const dSty=n=>n>=20?' style="color:var(--late);font-weight:700"':n>=10?' style="color:var(--acc);font-weight:700"':'';
+const leftTxt=n=>n===null?'—':n<0?`<b style="color:var(--late)">متأخر ${num(-n)} يوم</b>`:n===0?'<b style="color:var(--late)">اليوم</b>':n<7?`<b style="color:var(--late)">باقي ${num(n)} يوم</b>`:'باقي '+num(n)+' يوم';
 function stats(){
- const p=$('#per').value,now=new Date();
- const from=p==='all'?0:p==='month'?new Date(now.getFullYear(),now.getMonth(),1).getTime():Date.now()-Number(p)*864e5;
- const inP=jobs.filter(j=>(j.created||0)>=from);
- const logs=jobs.flatMap(j=>(j.log||[]).map(l=>({...l,j}))).filter(l=>l.t>=from);
- const rets=logs.filter(l=>l.ret);
- $('#stats').innerHTML=`
- <div class="box"><h3>ملخص الفترة</h3><p class="sub">طلبات سُجّلت في الفترة المختارة</p><div class="big">
-  <div><b>${num(inP.length)}</b><span>طلب جديد</span></div><div><b>${num(inP.filter(j=>j.type==='measure').length)}</b><span>يحتاج رفع مقاس</span></div>
-  <div><b>${(()=>{const st0=j=>j.meetAt?new Date(j.meetAt).getTime():j.created;const a=inP.filter(j=>!j.legacy&&j.approvedAt&&st0(j));return a.length?num(days(a.reduce((x,j)=>x+Math.max(0,new Date(j.approvedAt).getTime()-st0(j)),0)/a.length)):'—'})()}</b><span>متوسط الأيام من الجلوس للتعميد</span></div>
-  <div><b>${num(logs.filter(l=>l.s==='done').length)}</b><span>تم تسليمه</span></div><div><b>${num(rets.length)}</b><span>إعادة للإنتاج</span></div></div></div>
- <div class="box"><h3>متوسط المدة في كل قسم (بالأيام)</h3><p class="sub">لطلبات الفترة، بدون الملفات القديمة</p>${(()=>{const sum={},cnt={};inP.filter(j=>!j.legacy).forEach(j=>{const t=deptTimes(j);for(const k in t){sum[k]=(sum[k]||0)+t[k];cnt[k]=(cnt[k]||0)+1}});return bars(Object.fromEntries(DK.filter(k=>cnt[k]).map(k=>[D[k].n,days(sum[k]/cnt[k])])))})()}</div>
- <div class="box"><h3>الطلبات في كل قسم الآن</h3><p class="sub">بدون المسلّمة</p>${bars(Object.fromEntries(DK.map(k=>[D[k].n,jobs.filter(j=>ownerOf(j.stage)===k&&j.stage!=='done').length])))}</div>
- <div class="box"><h3>الطلبات حسب المرحلة الآن</h3><p class="sub">كل الطلبات الحالية</p>${bars(Object.fromEntries(ORDER.map(s=>[ST[s].n,jobs.filter(j=>j.stage===s).length])))}</div>
- <div class="box"><h3>مصادر العملاء</h3><p class="sub">طلبات الفترة</p>${bars(tally(inP,j=>j.src))}</div>
- <div class="box"><h3>بدون مقاس / رفع مقاس</h3><p class="sub">طلبات الفترة</p>${bars(tally(inP,j=>j.type==='measure'?'يحتاج رفع مقاس':'بدون رفع مقاس'))}</div>
- <div class="box"><h3>رفع المقاسات بأسماء من رفعها</h3><p class="sub">ما تم رفعه في الفترة</p>${bars(tally(logs.filter(l=>l.m||l.s==='measured'),l=>l.j.mdoneBy||l.by))}</div>
- <div class="box"><h3>الطلبات حسب مسؤول المتابعة</h3><p class="sub">طلبات الفترة</p>${bars(tally(inP,j=>j.owner))}</div>
- <div class="box"><h3>الإحالات للإنتاج حسب الورشة</h3><p class="sub">ما أُحيل في الفترة</p>${bars(tally(logs.filter(l=>l.s==='queued'&&!l.ret),l=>l.j.shop))}</div>
- <div class="box"><h3>الإحالات بين الأقسام</h3><p class="sub">إلى أي قسم أُحيلت الطلبات</p>${bars(tally(logs.filter(l=>l.rf),l=>D[ownerOf(l.s)]?.n))}</div>
- <div class="box"><h3>رسوم رفع المقاس (٥٠٠)</h3><p class="sub">طلبات رفع المقاس في الفترة</p>${bars(tally(inP.filter(j=>j.type==='measure'),j=>FEE[j.fee]||FEE.unpaid),'a')}</div>
- <div class="box"><h3>أسباب الإعادة للإنتاج</h3><p class="sub">في الفترة</p>${bars(tally(rets,l=>l.r),'a')}</div>
- <div class="box"><h3>طلبات مصر</h3><p class="sub">الوضع الآن</p>${bars({'بانتظار الوصول':egypt.filter(e=>e.status!=='arrived').length,'متأخر عن موعده':egypt.filter(e=>e.status!=='arrived'&&e.eta&&e.eta<today()).length,'وصل':egypt.filter(e=>e.status==='arrived').length},'a')}</div>
- <div class="box"><h3>نشاط المستخدمين</h3><p class="sub">عدد الخطوات التي سجّلها كل شخص</p>${bars(tally(logs,l=>l.by))}</div>`;
+ const open=jobs.filter(j=>j.stage!=='done'),W='style="grid-column:1/-1"';
+ const row=j=>`<tr data-job="${esc(j.id)}" style="cursor:pointer">`;
+ const deptRows=DK.map(k=>{const L=open.filter(j=>ownerOf(j.stage)===k).map(j=>({j,s:sitDays(j)})).sort((a,b)=>b.s-a.s);return{k,L,late:L.filter(x=>isLate(x.j)).length,m10:L.filter(x=>x.s>=10&&x.s<20).length,m20:L.filter(x=>x.s>=20).length,max:L.length?L[0].s:0}});
+ const A=`<div class="box" ${W}><h3>١) الطلبات في كل قسم: كم يومًا جلست، وكم منها متأخر</h3><p class="sub">الأيام = منذ وصول الطلب إلى القسم. متأخر = تجاوز موعد التسليم. اضغط على أي طلب لفتحه.</p>
+ <div class="scroll"><table><thead><tr><th>القسم</th><th>الطلبات الآن</th><th>متأخر عن التسليم</th><th>جالس ١٠–١٩ يوم</th><th>جالس ٢٠ يوم فأكثر</th><th>أطول مدة</th></tr></thead><tbody>${deptRows.map(d=>`<tr><td><b>${esc(D[d.k].n)}</b></td><td>${num(d.L.length)}</td><td${d.late?' style="color:var(--late);font-weight:700"':''}>${num(d.late)}</td><td${d.m10?dSty(10):''}>${num(d.m10)}</td><td${d.m20?dSty(20):''}>${num(d.m20)}</td><td${dSty(d.max)}>${d.L.length?num(d.max)+' يوم':'—'}</td></tr>`).join('')}</tbody></table></div>
+ ${deptRows.filter(d=>d.L.length).map(d=>`<details ${d.m10||d.m20||d.late?'open':''} style="margin-top:12px"><summary><b>${esc(D[d.k].n)}</b> — ${num(d.L.length)} طلب، مرتبة من الأطول جلوسًا</summary><div class="scroll"><table><thead><tr><th>الطلب</th><th>المرحلة</th><th>جالس في القسم</th><th>التسليم</th></tr></thead><tbody>${d.L.map(({j,s})=>`${row(j)}<td>${esc(jLabel(j))}</td><td>${esc(ST[j.stage]?.n||'')}</td><td${dSty(s)}>${num(s)} يوم</td><td>${j.due?esc(fmt(j.due))+' — '+leftTxt(dueLeft(j)):'—'}</td></tr>`).join('')}</tbody></table></div></details>`).join('')}</div>`;
+ const wd=open.filter(j=>j.due).map(j=>({j,n:dueLeft(j)}));
+ const g={late:wd.filter(x=>x.n<0),wk:wd.filter(x=>x.n>=0&&x.n<7),ten:wd.filter(x=>x.n>=7&&x.n<=10),far:wd.filter(x=>x.n>10)},nod=open.length-wd.length;
+ const risk=[...g.late,...g.wk].sort((a,b)=>a.n-b.n);
+ const B=`<div class="box" ${W}><h3>٢) قرب موعد التسليم</h3><p class="sub">كل الطلبات غير المسلّمة حسب الأيام الباقية على موعد التسليم</p>
+ <div class="big"><div><b style="color:var(--late)">${num(g.late.length)}</b><span>تجاوز موعد التسليم</span></div><div><b style="color:var(--late)">${num(g.wk.length)}</b><span>أقل من أسبوع — خطر</span></div><div><b style="color:var(--acc)">${num(g.ten.length)}</b><span>من أسبوع إلى ١٠ أيام</span></div><div><b>${num(g.far.length)}</b><span>أكثر من ١٠ أيام</span></div>${nod?`<div><b>${num(nod)}</b><span>بدون موعد تسليم بعد</span></div>`:''}</div>
+ ${risk.length?`<h3 style="margin-top:14px;font-size:15px">الطلبات المتأخرة والخطرة (أقل من أسبوع)</h3><div class="scroll"><table><thead><tr><th>الطلب</th><th>عند قسم</th><th>الورشة</th><th>التسليم</th><th>الوضع</th></tr></thead><tbody>${risk.map(({j,n})=>`${row(j)}<td>${esc(jLabel(j))}</td><td>${esc(D[ownerOf(j.stage)]?.n||'')}</td><td>${esc(j.shop||'—')}</td><td>${esc(fmt(j.due))}</td><td>${leftTxt(n)}</td></tr>`).join('')}</tbody></table></div>`:'<p class="none" style="margin-top:12px">لا توجد طلبات متأخرة أو خطرة الآن.</p>'}
+ ${g.ten.length?`<details style="margin-top:12px"><summary>الطلبات الباقي لها من أسبوع إلى ١٠ أيام (${num(g.ten.length)})</summary><div class="scroll"><table><tbody>${g.ten.sort((a,b)=>a.n-b.n).map(({j,n})=>`${row(j)}<td>${esc(jLabel(j))}</td><td>${esc(D[ownerOf(j.stage)]?.n||'')}</td><td>${esc(j.shop||'—')}</td><td>${leftTxt(n)}</td></tr>`).join('')}</tbody></table></div></details>`:''}</div>`;
+ const inShop=open.filter(j=>['queued','work','purchase','buying','bought'].includes(j.stage)&&(j.shop||['queued','work'].includes(j.stage)));
+ const names=[...new Set([...(cfg.shops||[]),...inShop.map(j=>j.shop).filter(Boolean)])];if(inShop.some(j=>!j.shop))names.push('');
+ const C=`<div class="box" ${W}><h3>٣) الأعمال داخل الورش</h3><p class="sub">الطلبات المحوّلة لكل ورشة ولم تُسلَّم بعد</p>
+ <div class="scroll"><table><thead><tr><th>الورشة</th><th>قيد التنفيذ</th><th>بانتظار البدء</th><th>عند المشتريات</th><th>المجموع</th><th>متأخر</th></tr></thead><tbody>${names.map(s=>{const L=inShop.filter(j=>(j.shop||'')===s),lt=L.filter(isLate).length;return `<tr><td><b>${esc(s||'بدون ورشة بعد')}</b></td><td>${num(L.filter(j=>j.stage==='work').length)}</td><td>${num(L.filter(j=>j.stage==='queued').length)}</td><td>${num(L.filter(j=>['purchase','buying','bought'].includes(j.stage)).length)}</td><td><b>${num(L.length)}</b></td><td${lt?' style="color:var(--late);font-weight:700"':''}>${num(lt)}</td></tr>`}).join('')}</tbody></table></div></div>`;
+ $('#stats').innerHTML=A+B+C;
 }
+$('#stats').addEventListener('click',e=>{const r=e.target.closest('[data-job]');if(!r)return;const j=jobs.find(x=>x.id===r.dataset.job);if(j)openJob(j)});
 function render(){
  const inn=!!me;
  $('#tiles').hidden=inn;$('#b-admin').hidden=inn;$('#hbtn').hidden=!inn;$('#tabs').hidden=!inn;$('#bar').hidden=true;
@@ -541,8 +543,8 @@ function render(){
  if(!DK.includes(view)&&view!=='all'&&view!=='stats')return;
  $('#bar').hidden=false;
  const isS=view==='stats';
- $('#stats').hidden=!isS;$('#board').hidden=isS;$('#per').hidden=!isS;$('#q').hidden=isS;
- $('#vhint').textContent=isS?'أرقام الفترة المختارة من القوائم المنسدلة وسجل الطلبات.':view==='all'?'كل الطلبات في كل الأقسام.':D[view].d;
+ $('#stats').hidden=!isS;$('#board').hidden=isS;$('#per').hidden=true;$('#q').hidden=isS;
+ $('#vhint').textContent=isS?'الوضع الآن لكل الطلبات غير المسلّمة.':view==='all'?'كل الطلبات في كل الأقسام.':D[view].d;
  if(isS){stats();return}
  const cols=view==='all'?ORDER:D[view].cols;
  const list=jobs.filter(j=>!q||[j.title,j.customer,j.phone,j.notes,j.ref].join(' ').includes(q));
@@ -637,7 +639,7 @@ function openJob(j){
  const legacyNew=!j&&me.dept==='production';
  $('#djt').textContent=j?(ed?'تعديل الطلب':'عرض الطلب'):legacyNew?'تسجيل ملف قديم في الإنتاج':'عميل / طلب جديد';
  $('#f-stage').innerHTML=(legacyNew?['queued','work']:ORDER).map(x=>`<option value="${x}">${ST[x].n}</option>`).join('');
- $('#f-ro').hidden=ed;if(!ed)$('#f-ro').textContent='للعرض فقط — هذا الطلب الآن عند قسم '+D[ownerOf(j.stage)].n+'.';
+ $('#f-ro').hidden=ed;if(!ed)$('#f-ro').textContent=isViewer()?'اطلاع فقط — لا يمكن التعديل من هذا الحساب.':'للعرض فقط — هذا الطلب الآن عند قسم '+D[ownerOf(j.stage)].n+'.';
  fillSelects(j);
  const g=k=>j?.[k]??'';
  $('#f-customer').value=g('customer');$('#f-phone').value=g('phone');$('#f-title').value=g('title');$('#f-notes').value=g('notes');
@@ -651,7 +653,7 @@ function openJob(j){
  $('#f-stage').value=j?.stage||(legacyNew?'work':'lead');$('#f-stl').hidden=!(isAdmin()||legacyNew);
  $('#f-log').innerHTML=(j?.log||[]).map(l=>`<li>${esc(fmtT(l.t))} — ${esc(ST[l.s]?.n||l.s)}${l.ret?' (إعادة)':''}${l.rf?' (إحالة)':''} — ${esc(l.by||'')}${l.r?' — '+esc(l.r):''}${l.n?' — '+esc(l.n):''}</li>`).join('');
  $('#fj').querySelectorAll('input,select,textarea').forEach(x=>x.disabled=!ed);
- $('#n-text').disabled=!j;$('#n-add').disabled=!j;
+ $('#n-text').disabled=!j||isViewer();$('#n-add').disabled=!j||isViewer();
  const shopOk=isAdmin()||(ed&&me.dept==='production');$('#f-shop').disabled=!shopOk;
  ['f-due','f-meet','f-ap'].forEach(id=>$('#'+id).disabled=!(isAdmin()||(ed&&me.dept==='approval')||!j));
  $('#f-save').hidden=!ed;
@@ -679,7 +681,7 @@ $('#fj').addEventListener('submit',async e=>{
 $('#f-cancel').addEventListener('click',()=>$('#dj').close());
 function noteList(j){$('#n-list').innerHTML=(j?.notesList||[]).map(n=>`<li>${esc(n.text)}<small>${esc(n.by)} — ${esc(D[n.dept]?.n||'المدير')} — ${esc(fmtT(n.t))}</small></li>`).join('')}
 $('#n-add').addEventListener('click',async()=>{
- const text=$('#n-text').value.trim();if(!text||!editing||!me)return;
+ const text=$('#n-text').value.trim();if(!text||!editing||!me||isViewer())return;
  const j=jobs.find(x=>x.id===editing);if(!j)return;
  const list=[...(j.notesList||[]),{text,by:me.name,dept:me.dept,t:Date.now()}];
  const b=$('#n-add');b.disabled=true;
@@ -698,12 +700,12 @@ $('#f-del').addEventListener('click',async e=>{
 
 /* ---------- users (admin) ---------- */
 let uEdit=null;
-function uOpts(){$('#u-d').innerHTML='<option value="">— اختر —</option>'+['worker',...DK,'hr',...(isAdmin()?['admin']:[])].map(k=>`<option value="${k}">${DNAME(k)}</option>`).join('');$('#u-w').innerHTML='<option value="">—</option>'+(cfg.shops||[]).map(x=>`<option>${esc(x)}</option>`).join('')}
+function uOpts(){$('#u-d').innerHTML='<option value="">— اختر —</option>'+['worker',...DK,'hr',...(isAdmin()?['viewer']:[]),...(isAdmin()?['admin']:[])].map(k=>`<option value="${k}">${DNAME(k)}</option>`).join('');$('#u-w').innerHTML='<option value="">—</option>'+(cfg.shops||[]).map(x=>`<option>${esc(x)}</option>`).join('')}
 function uList(){
- const order=['worker',...DK,'hr','admin'];
+ const order=['worker',...DK,'hr','viewer','admin'];
  $('#ulp').innerHTML=pend.map(u=>`<li><span><b>${esc(u.name)}</b> <small>— سجّل كـ: ${esc(DNAME(u.reqDept))}${u.shop?' — '+esc(u.shop):''} — ${esc(u.id)}</small></span>${isAdmin()?`<button type="button" class="pri" data-ue="${esc(u.id)}">قبول وتحديد القسم والورشة</button><button type="button" class="del" data-ur="${esc(u.id)}">رفض</button>`:'<small>موافقة المدير</small>'}</li>`).join('');
  $('#ulp-h').hidden=!pend.length;
- $('#ul').innerHTML=[...users].sort((a,b)=>order.indexOf(a.dept)-order.indexOf(b.dept)).map(u=>{const lock=!isAdmin()&&u.dept==='admin';return `<li><span><b>${esc(u.name)}</b> <small>— ${esc(DNAME(u.dept))}${u.shop?' — '+esc(u.shop):''} — ${esc(u.id)}</small></span>${lock?'':`<button type="button" data-ue="${esc(u.id)}">تعديل</button>`}${isAdmin()&&u.id!==me.id?`<button type="button" class="del" data-ur="${esc(u.id)}">إيقاف الحساب</button>`:''}</li>`}).join('')||'<li>لا توجد أسماء بعد.</li>';
+ $('#ul').innerHTML=[...users].sort((a,b)=>order.indexOf(a.dept)-order.indexOf(b.dept)).map(u=>{const lock=!isAdmin()&&(u.dept==='admin'||u.dept==='viewer');return `<li><span><b>${esc(u.name)}</b> <small>— ${esc(DNAME(u.dept))}${u.shop?' — '+esc(u.shop):''} — ${esc(u.id)}</small></span>${lock?'':`<button type="button" data-ue="${esc(u.id)}">تعديل</button>`}${isAdmin()&&u.id!==me.id?`<button type="button" class="del" data-ur="${esc(u.id)}">إيقاف الحساب</button>`:''}</li>`}).join('')||'<li>لا توجد أسماء بعد.</li>';
 }
 function uReset(){uEdit=null;$('#u-form').hidden=true;$('#u-e').textContent=''}
 const openUsers=()=>{if(!canUsers())return;uOpts();uReset();uList();$('#du').showModal()};
@@ -723,7 +725,7 @@ $('#du').addEventListener('click',async e=>{if(!e.target.closest('#ulp,#ul'))ret
 $('#u-s').addEventListener('click',async()=>{
  const name=$('#u-n').value.trim(),dept=$('#u-d').value,shop=$('#u-w').value;
  const old=[...users,...pend].find(u=>u.id===uEdit);if(!old||!canUsers()||(old.dept==='pending'&&!isAdmin()))return;
- if(!isAdmin()&&(dept==='admin'||old.dept==='admin'))return;
+ if(!isAdmin()&&(dept==='admin'||old.dept==='admin'||dept==='viewer'||old.dept==='viewer'))return;
  if(!name){$('#u-e').textContent='اكتب الاسم.';return}
  if(!dept){$('#u-e').textContent='اختر القسم.';return}
  if(old.dept==='admin'&&dept!=='admin'&&users.filter(x=>x.dept==='admin').length<2){$('#u-e').textContent='لا بد من مدير واحد على الأقل.';return}
