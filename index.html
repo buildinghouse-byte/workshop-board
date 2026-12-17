@@ -335,7 +335,21 @@ textarea{min-height:80px;resize:vertical}
 
 <dialog id="du"><form id="fu" method="dialog">
  <h2>المستخدمون والصلاحيات</h2>
- <p class="hint">كل عامل يسجّل نفسه من الصفحة الرئيسية برقم جواله. هنا تعدّل الاسم والقسم والورشة. إيقاف الحساب للمدير فقط.</p>
+ <p class="hint">يمكن أن يسجّل الشخص نفسه من الصفحة الرئيسية، أو تضيفه أنت هنا مباشرة برقم سري مؤقت يغيّره هو عند أول دخول. إيقاف الحساب للمدير فقط.</p>
+ <button type="button" class="pri" id="ua-open">+ إضافة موظف / فني</button>
+ <fieldset id="ua-form" hidden><legend>إضافة موظف / فني</legend>
+  <div class="two">
+   <label>الاسم<input id="ua-n" data-noenter></label>
+   <label>رقم الجوال<input id="ua-m" inputmode="numeric" placeholder="05xxxxxxxx" data-noenter></label>
+  </div>
+  <div class="two">
+   <label>القسم<select id="ua-d"></select></label>
+   <label>الورشة (للفنيين)<select id="ua-w"></select></label>
+  </div>
+  <p class="err" id="ua-e"></p>
+  <div id="ua-ok" hidden style="background:var(--card);border-radius:10px;padding:12px"></div>
+  <div class="acts"><button type="button" id="ua-c">إغلاق</button><button type="button" class="pri" id="ua-s">إضافة</button></div>
+ </fieldset>
  <h3 id="ulp-h" hidden style="font-size:17px">بانتظار الموافقة</h3>
  <ul id="ulp" style="list-style:none;margin:0;padding:0;display:grid;gap:8px"></ul>
  <h3 style="font-size:17px">العاملون</h3>
@@ -359,7 +373,8 @@ textarea{min-height:80px;resize:vertical}
  <div class="acts"><span></span><div><button type="button" id="dc-x">إلغاء</button><button class="pri">حفظ القوائم</button></div></div>
 </form></dialog>
 <dialog id="dp"><form id="fp" method="dialog">
- <h2>تغيير الرقم السري</h2>
+ <h2 id="p-h">تغيير الرقم السري</h2>
+ <p class="hint" id="p-hint" hidden>أُضيف حسابك برقم سري مؤقت. اختر الآن رقمك السري الخاص، ولا تخبر به أحدًا.</p>
  <label>الرقم السري الحالي<input id="p-o" type="password" inputmode="numeric" autocomplete="current-password" required></label>
  <label>الرقم السري الجديد (٦ أرقام أو أكثر)<input id="p-n" type="password" inputmode="numeric" autocomplete="new-password" required></label>
  <label>أعد كتابة الرقم الجديد<input id="p-n2" type="password" inputmode="numeric" autocomplete="new-password" required></label>
@@ -981,7 +996,7 @@ function uList(){
  $('#ul').innerHTML=[...users].sort((a,b)=>order.indexOf(a.dept)-order.indexOf(b.dept)).map(u=>{const lock=!isAdmin()&&(u.dept==='admin'||u.dept==='viewer');return `<li><span><b>${esc(u.name)}</b> <small>— ${esc(DNAME(u.dept))}${u.shop?' — '+esc(u.shop):''} — ${esc(u.id)}</small></span>${lock?'':`<button type="button" data-ue="${esc(u.id)}">تعديل</button>`}${isAdmin()&&u.id!==me.id?`<button type="button" class="del" data-ur="${esc(u.id)}">إيقاف الحساب</button>`:''}</li>`}).join('')||'<li>لا توجد أسماء بعد.</li>';
 }
 function uReset(){uEdit=null;$('#u-form').hidden=true;$('#u-e').textContent=''}
-const openUsers=()=>{if(!canUsers())return;uOpts();uReset();uList();$('#du').showModal()};
+const openUsers=()=>{if(!canUsers())return;uOpts();uReset();uList();$('#ua-form').hidden=true;$('#du').showModal()};
 $('#b-users').addEventListener('click',openUsers);$('#hr-open').addEventListener('click',openUsers);
 $('#u-x').addEventListener('click',()=>$('#du').close());
 $('#u-c').addEventListener('click',uReset);
@@ -1004,6 +1019,43 @@ $('#u-s').addEventListener('click',async()=>{
  if(old.dept==='admin'&&dept!=='admin'&&users.filter(x=>x.dept==='admin').length<2){$('#u-e').textContent='لا بد من مدير واحد على الأقل.';return}
  try{await db.doc('users/'+old.id).update({name,dept,shop});toast('تم حفظ '+name);uReset()}catch(x){$('#u-e').textContent='تعذر الحفظ.'}
 });
+
+$('#ua-open').addEventListener('click',()=>{
+ if(!canUsers())return;
+ const opts=['worker',...DK,'hr',...(isAdmin()?['viewer']:[])];
+ $('#ua-d').innerHTML=opts.map(k=>`<option value="${k}">${esc(DNAME(k))}</option>`).join('');$('#ua-d').value='worker';
+ $('#ua-w').innerHTML='<option value="">—</option>'+(cfg.shops||[]).map(x=>`<option>${esc(x)}</option>`).join('');
+ ['ua-n','ua-m'].forEach(i=>$('#'+i).value='');$('#ua-e').textContent='';$('#ua-ok').hidden=true;$('#ua-form').hidden=false;$('#ua-n').focus();
+});
+$('#ua-c').addEventListener('click',()=>{$('#ua-form').hidden=true});
+let uaBusy=false;
+$('#ua-s').addEventListener('click',async()=>{
+ if(uaBusy||!canUsers())return;
+ const name=$('#ua-n').value.trim(),mob=enD($('#ua-m').value.trim()).replace(/\D/g,''),dept=$('#ua-d').value,shop=$('#ua-w').value,err=t=>{$('#ua-e').textContent=t};
+ $('#ua-ok').hidden=true;err('');
+ if(!name)return err('اكتب الاسم.');
+ if(!/^05\d{8}$/.test(mob))return err('رقم الجوال يبدأ بـ 05 ومن ١٠ أرقام.');
+ if(!isAdmin()&&['admin','viewer'].includes(dept))return;
+ if(dept==='worker'&&!shop)return err('اختر ورشة الفني.');
+ if([...users,...pend].some(u=>u.id===mob))return err('هذا الجوال مسجّل من قبل في النظام.');
+ uaBusy=true;$('#ua-s').disabled=true;
+ const pin=String(Math.floor(100000+Math.random()*900000));
+ let sec=null;
+ try{
+  sec=firebase.apps.find(a=>a.name==='add')||firebase.initializeApp(FB,'add');
+  const c=await sec.auth().createUserWithEmailAndPassword(EMAIL(mob),pin);
+  await db.doc('users/'+mob).set({name,mobile:mob,dept,shop:shop||'',uid:c.user.uid,mustPin:true,addedBy:me.name,joined:Date.now()});
+  try{await sec.auth().signOut()}catch(x){}
+  $('#ua-ok').hidden=false;
+  $('#ua-ok').innerHTML=`<b>تمت إضافة ${esc(name)}</b> — ${esc(DNAME(dept))}${shop?' — '+esc(shop):''}<br>الرقم السري المؤقت: <b style="font-size:20px;letter-spacing:2px">${pin}</b><br><small>أعطه له مع رقم جواله. عند أول دخول سيُطلب منه اختيار رقمه السري الخاص. هذا الرقم لا يظهر مرة أخرى.</small>`;
+  $('#ua-n').value='';$('#ua-m').value='';
+ }catch(x){
+  try{if(sec)await sec.auth().signOut()}catch(y){}
+  err(x&&x.code==='auth/email-already-in-use'?'هذا الجوال له حساب دخول من قبل. اطلب منه الدخول برقمه، أو «تسجيل جديد» بنفس رقمه السري.':x&&x.code==='auth/network-request-failed'?'تعذر الاتصال. تحقق من الإنترنت.':'تعذرت الإضافة، حاول مرة أخرى.');
+ }
+ uaBusy=false;$('#ua-s').disabled=false;
+});
+$('#ua-open').hidden=false;
 
 /* ---------- lists (admin) ---------- */
 $('#b-cfg').addEventListener('click',()=>{
@@ -1089,14 +1141,18 @@ function renderAtt(force){
  <div class="pbox"><h3>التأخير والحضور يومًا بيوم</h3>${rows.length?`<div class="scroll"><table><thead><tr><th>التاريخ</th><th>التأخير</th><th>غياب</th><th>أوفر تايم</th><th>ملاحظة</th></tr></thead><tbody>${rows.map(a=>`<tr><td>${esc(fmt(a.date))}</td><td>${Number(a.late)>0?mins(a.late):'—'}</td><td>${a.absent?'غائب':'—'}</td><td>${a.ot?num(a.ot)+' س':'—'}</td><td>${esc(a.note||'')}</td></tr>`).join('')}</tbody></table></div>`:'<p class="muted">لا يوجد تأخير أو غياب مسجّل هذا الشهر.</p>'}</div>`;
 }
 $('#attv').addEventListener('click',e=>{if(e.target.id==='a-pin'){['p-o','p-n','p-n2'].forEach(i=>$('#'+i).value='');$('#p-e').textContent='';$('#dp').showModal()}});
-$('#p-x').addEventListener('click',()=>$('#dp').close());
+let pinForced=false;
+function forcePin(){pinForced=true;['p-o','p-n','p-n2'].forEach(i=>$('#'+i).value='');$('#p-e').textContent='';$('#p-h').textContent='اختر رقمك السري';$('#p-hint').hidden=false;$('#p-o').previousSibling.textContent='الرقم السري المؤقت (الذي أعطاك إياه)';$('#p-x').hidden=true;$('#dp').showModal()}
+$('#dp').addEventListener('cancel',e=>{if(pinForced)e.preventDefault()});
+$('#p-x').addEventListener('click',()=>{if(!pinForced)$('#dp').close()});
 $('#fp').addEventListener('submit',async e=>{
  e.preventDefault();
  const o=enD($('#p-o').value.trim()),n=enD($('#p-n').value.trim()),n2=enD($('#p-n2').value.trim()),err=t=>{$('#p-e').textContent=t};
  if(!/^\d{6,}$/.test(n))return err('الرقم الجديد ٦ أرقام أو أكثر.');
  if(n!==n2)return err('الرقمان غير متطابقين.');
  const u=auth&&auth.currentUser;if(!u)return;
- try{await u.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(u.email,o));await u.updatePassword(n);$('#dp').close();toast('تم تغيير الرقم السري')}
+ if(pinForced&&n===o)return err('اختر رقمًا مختلفًا عن الرقم المؤقت.');
+ try{await u.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(u.email,o));await u.updatePassword(n);if(pinForced){try{await db.doc('users/'+me.id).update({mustPin:false})}catch(x){}pinForced=false;$('#p-x').hidden=false;$('#p-hint').hidden=true;$('#p-h').textContent='تغيير الرقم السري';$('#p-o').previousSibling.textContent='الرقم السري الحالي'}$('#dp').close();toast('تم تغيير الرقم السري')}
  catch(x){err(x.code==='auth/wrong-password'||x.code==='auth/invalid-credential'?'الرقم الحالي غير صحيح.':'تعذر التغيير، حاول مرة أخرى.')}
 });
 $('#attv').addEventListener('change',e=>{if(e.target.id==='w-month'){wMonth=e.target.value;renderAtt(true)}});
@@ -1245,6 +1301,7 @@ function watchProfile(u){
   const first=!me;me={...p,id:m};
   if(first){st.textContent='';startData()}
   applySession();
+  if(p.mustPin&&!$('#dp').open)forcePin();
  },()=>{st.textContent='تعذر قراءة حسابك.'});
 }
 render();
