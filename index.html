@@ -383,7 +383,7 @@ function tabsFor(){
  if(!me)return[];
  if(isAdmin())return[...DK.map(k=>[k,D[k].n]),['all','كل المراحل'],['stats','الإحصائيات'],['egypt',egTab()],['hratt','التأخير والحضور'],['ded','الخصومات'],['fb','ملاحظات النظام']];
  if(me.dept==='hr')return[['hr','الأسماء'],['hratt','التأخير والحضور'],['ded','الخصومات'],['att','حضوري وراتبي'],['fb','ملاحظات على النظام']];
- return[[me.dept,D[me.dept]?.n||''],...(['approval','production','purchasing'].includes(me.dept)?[['egypt',egTab()]]:[]),['att','حضوري وراتبي'],['fb','ملاحظات على النظام']];
+ return[[me.dept,D[me.dept]?.n||''],...(['approval','production'].includes(me.dept)?[['egypt',egTab()]]:[]),['att','حضوري وراتبي'],['fb','ملاحظات على النظام']];
 }
 const canUsers=()=>me&&(me.dept==='admin'||me.dept==='hr');
 const canEdit=j=>isAdmin()||(me&&ownerOf(j.stage)===me.dept);
@@ -487,7 +487,7 @@ function card(j){
  <div class="top">${j.type==='measure'?'<span class="tag t-ms">رفع مقاس</span>':'<span class="tag t-dr">بدون مقاس</span>'}${j.shop&&!['lead','measure'].includes(j.stage)?`<span class="tag t-k">${esc(j.shop)}</span>`:''}${j.returns?`<span class="tag t-ret">إعادة ×${num(j.returns)}</span>`:''}${(n=>n?`<span class="tag t-ret">بانتظار مصر ×${num(n)}</span>`:'')(egypt.filter(x=>x.jobId===j.id&&x.status!=='arrived').length)}${j.sample?'<span class="tag t-smp">مثال</span>':''}${j.legacy?'<span class="tag t-smp">ملف قديم</span>':''}</div>
  <h4>${esc(j.customer||'عميل')}</h4><p>${esc(j.title)}</p>${L.join('')}
  ${lg?`<p class="stamp">${esc(fmtT(lg.t))} — ${esc(lg.by||'')}${(()=>{const t=sinceDept(j);if(!t||j.stage==='done')return'';const d=Math.floor((Date.now()-t)/864e5);return ' · في القسم '+(d<1?'منذ اليوم':'منذ '+num(d)+' يوم')})()}</p>`:''}
- <div class="acts2">${ed?actions(j).map((a,i)=>`<button data-a="${i}" class="${a.go?'go':''}">${a.l}</button>`).join('')+'<button data-ref="1">إحالة إلى…</button>':''}</div></article>`;
+ <div class="acts2">${ed?actions(j).map((a,i)=>`<button data-a="${i}" class="${a.go?'go':''}">${a.l}</button>`).join('')+'<button data-ref="1">إحالة إلى…</button>':''}${canEg()&&j.stage!=='done'?'<button data-egj="1">+ طلب مصر</button>':''}</div></article>`;
 }
 function bars(obj,cls=''){const e=Object.entries(obj).filter(x=>x[1]).sort((a,b)=>b[1]-a[1]);if(!e.length)return '<p class="none">لا توجد بيانات في هذه الفترة</p>';const mx=e[0][1];return e.map(([k,v])=>`<div class="row ${cls}"><span>${esc(k)}</span><i style="width:${v/mx*100}%"></i><b>${num(v)}</b></div>`).join('')}
 const tally=(arr,f)=>arr.reduce((o,x)=>{const k=f(x);if(k)o[k]=(o[k]||0)+1;return o},{});
@@ -754,6 +754,7 @@ $('#board').addEventListener('click',e=>{
  const a=e.target.closest('[data-a]');
  if(a){act(c.dataset.id,Number(a.dataset.a));return}
  if(e.target.closest('[data-ref]')){refer(c.dataset.id);return}
+ if(e.target.closest('[data-egj]')){egPre=c.dataset.id;location.hash='egypt';return}
  openJob(jobs.find(x=>x.id===c.dataset.id));
 });
 $('#board').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.classList.contains('card'))openJob(jobs.find(x=>x.id===e.target.dataset.id))});
@@ -894,7 +895,8 @@ $('#fbv').addEventListener('click',async e=>{
 });
 
 /* ---------- Egypt orders ---------- */
-const canEg=()=>me&&(me.dept==='purchasing'||isAdmin());
+const canEg=()=>me&&(me.dept==='production'||me.dept==='approval'||isAdmin());
+let egPre='';
 const ESTAT={ordered:'تم الطلب',shipped:'تم الشحن',arrived:'وصل'};
 const egWait=()=>egypt.filter(e=>e.status!=='arrived');
 const jLabel=j=>(j.customer||'')+' — '+(j.title||'');
@@ -905,7 +907,7 @@ function renderEgypt(force){
  const openJobs=jobs.filter(j=>j.stage!=='done');
  $('#egv').innerHTML=`<div class="pbox"><div class="big"><div><b>${num(W.length)}</b><span>طلب بانتظار الوصول من مصر</span></div><div><b style="color:var(--late)">${num(late)}</b><span>متأخر عن موعده</span></div><div><b>${num(W.filter(e=>e.status==='shipped').length)}</b><span>تم شحنه</span></div></div></div>
  ${canEg()?`<div class="pbox"><h3>إضافة طلب من مصر</h3>
- <div class="prow"><label>الفايل المرتبط<select id="e-j"><option value="">—</option>${openJobs.map(j=>`<option value="${esc(j.id)}">${esc(jLabel(j))}</option>`).join('')}</select></label><label>تاريخ الطلب<input id="e-o" type="date" value="${t}"></label><label>موعد الوصول المتوقع<input id="e-eta" type="date"></label></div>
+ <div class="prow"><label>الفايل المرتبط<select id="e-j"><option value="">—</option>${openJobs.map(j=>`<option value="${esc(j.id)}" ${j.id===egPre?'selected':''}>${esc(jLabel(j))}</option>`).join('')}</select></label><label>تاريخ الطلب<input id="e-o" type="date" value="${t}"></label><label>موعد الوصول المتوقع<input id="e-eta" type="date"></label></div>
  <div class="prow"><label>المطلوب (المواد / القطع)<input id="e-i"></label><label>ملاحظة<input id="e-n"></label><button class="pri" id="e-add">إضافة</button></div></div>`:''}
  <div class="pbox"><div class="prow"><h3 style="flex:1 1 200px">${eShowAll?'كل طلبات مصر':'بانتظار الوصول'}</h3><button type="button" id="e-all">${eShowAll?'إخفاء ما وصل':'عرض ما وصل أيضًا'}</button></div>
  ${L.length?`<div class="scroll"><table><thead><tr><th>الفايل</th><th>المطلوب</th><th>تاريخ الطلب</th><th>الوصول المتوقع</th><th>الحالة</th><th>ملاحظة</th></tr></thead><tbody>${L.map(e=>{
@@ -913,6 +915,7 @@ function renderEgypt(force){
   const eta=e.eta?esc(fmt(e.eta))+(e.status==='arrived'?'':dl<0?` <b style="color:var(--late)">متأخر ${num(-dl)} يوم</b>`:dl===0?' — اليوم':` — باقي ${num(dl)} يوم`):'—';
   const st=canEg()?`<select data-es="${esc(e.id)}" aria-label="الحالة">${Object.entries(ESTAT).map(([k,v])=>`<option value="${k}" ${k===e.status?'selected':''}>${v}</option>`).join('')}</select>`:esc(ESTAT[e.status]||'');
   return `<tr><td>${esc(j?jLabel(j):(e.jobLabel||'—'))}</td><td>${esc(e.items||'')}</td><td>${esc(fmt(e.orderedAt))}</td><td>${eta}</td><td>${st}${e.status==='arrived'&&e.arrivedAt?'<br><small class="muted">وصل '+esc(fmt(e.arrivedAt))+'</small>':''}</td><td>${esc(e.note||'')}${isAdmin()?` <button type="button" class="del" data-ed="${esc(e.id)}">حذف</button>`:''}</td></tr>`}).join('')}</tbody></table></div>`:'<p class="muted">لا توجد طلبات بانتظار الوصول.</p>'}</div>`;
+ if(egPre&&$('#e-i')){const f=$('#e-i');setTimeout(()=>f.focus(),50);egPre=''}
 }
 $('#egv').addEventListener('click',async e=>{
  if(e.target.id==='e-all'){eShowAll=!eShowAll;renderEgypt(true);return}
