@@ -177,6 +177,7 @@ td button{min-height:38px;font-size:14px}
 <section id="egv" class="pane" hidden></section>
 <section id="buysv" class="pane" hidden></section>
 <section id="achv" class="pane" hidden></section>
+<section id="salv" class="pane" hidden></section>
 <section id="hrbox" hidden style="max-width:640px;margin:0 auto;padding:24px 16px;display:grid;gap:12px">
  <h2>تسجيل أسماء العاملين</h2>
  <p style="margin:0;color:var(--mute)">أضف كل عامل باسمه وقسمه وورشته ورقمه السري. بعدها يدخل كل واحد من الصفحة الرئيسية إلى قسمه.</p>
@@ -487,10 +488,10 @@ const isViewer=()=>me&&me.dept==='viewer';
 function egTab(){const n=(typeof egypt!=='undefined'?egypt:[]).filter(e=>e.status!=='arrived').length;return 'طلبات مصر'+(n?' ('+num(n)+')':'')}
 function tabsFor(){
  if(!me)return[];
- if(isAdmin())return[...DK.map(k=>[k,D[k].n]),['all','كل المراحل'],['stats','الإحصائيات'],['egypt',egTab()],['buys','سجل المشتريات'],['hratt','التأخير والحضور'],['ded','الخصومات'],['fb','ملاحظات النظام']];
+ if(isAdmin())return[...DK.map(k=>[k,D[k].n]),['all','كل المراحل'],['stats','الإحصائيات'],['egypt',egTab()],['buys','سجل المشتريات'],['hratt','التأخير والحضور'],['sal','الرواتب'],['ded','الخصومات والإضافات'],['fb','ملاحظات النظام']];
  if(isViewer())return[['stats','الإحصائيات'],...DK.map(k=>[k,D[k].n]),['all','كل المراحل'],['egypt',egTab()],['buys','سجل المشتريات'],['fb','ملاحظات على النظام']];
  if(me.dept==='worker'||!DK.includes(me.dept)&&me.dept!=='hr')return[['ach','إنجازاتي'],['att','حضوري وراتبي'],['fb','ملاحظات على النظام']];
- if(me.dept==='hr')return[['hr','الأسماء'],['hratt','التأخير والحضور'],['ded','الخصومات'],['ach','إنجازاتي'],['att','حضوري وراتبي'],['fb','ملاحظات على النظام']];
+ if(me.dept==='hr')return[['hr','الأسماء'],['hratt','التأخير والحضور'],['sal','الرواتب'],['ded','الخصومات والإضافات'],['ach','إنجازاتي'],['att','حضوري وراتبي'],['fb','ملاحظات على النظام']];
  return[[me.dept,D[me.dept]?.n||''],...(['approval','production'].includes(me.dept)?[['egypt',egTab()]]:[]),...(me.dept==='purchasing'?[['buys','سجل المشتريات']]:[]),['ach','إنجازاتي'],['att','حضوري وراتبي'],['fb','ملاحظات على النظام']];
 }
 const canUsers=()=>me&&(me.dept==='admin'||me.dept==='hr');
@@ -625,7 +626,7 @@ function render(){
  const inn=!!me;
  $('#tiles').hidden=inn;$('#b-admin').hidden=inn;$('#hbtn').hidden=!inn;$('#tabs').hidden=!inn;$('#bar').hidden=true;
  $('#b-users').hidden=!canUsers();$('#b-users').textContent=pend.length&&isAdmin()?'المستخدمون ('+num(pend.length)+' بانتظار)':'المستخدمون';$('#b-cfg').hidden=!isAdmin();
- ['board','stats','hrbox','attv','hratt','dedv','fbv','egv','buysv','achv'].forEach(id=>$('#'+id).hidden=true);
+ ['board','stats','hrbox','attv','hratt','dedv','fbv','egv','buysv','achv','salv'].forEach(id=>$('#'+id).hidden=true);
  if(!inn){
   $('#h1').textContent='لوحة أعمال الورش';$('#hsub').textContent='ادخل برقم جوالك ورقمك السري.';
   $('#tiles').innerHTML=`<button class="tile" id="go-in"><h2>الدخول</h2><p>برقم جوالك ورقمك السري. يفتح لك قسمك وحسابك مباشرة.</p></button><button class="tile" id="go-reg"><h2>أول مرة؟ سجّل نفسك</h2><p>اكتب اسمك وجوالك واختر مكان عملك، والمدير يحدد قسمك.</p></button>`;
@@ -645,6 +646,7 @@ function render(){
  if(view==='egypt'){$('#egv').hidden=false;renderEgypt();return}
  if(view==='buys'){$('#buysv').hidden=false;renderBuys();return}
  if(view==='ach'){$('#achv').hidden=false;renderAch();return}
+ if(view==='sal'){$('#salv').hidden=false;renderSal();return}
  if(!DK.includes(view)&&view!=='all'&&view!=='stats')return;
  $('#bar').hidden=false;
  const isS=view==='stats';
@@ -1235,7 +1237,7 @@ const workers=()=>users.filter(u=>u.dept!=='admin');
 const months=()=>{const n=new Date();return [0,1,2].map(i=>ymd(new Date(n.getFullYear(),n.getMonth()-i,1)).slice(0,7))};
 const mName=m=>{const [y,mm]=m.split('-').map(Number);return new Date(y,mm-1,1).toLocaleDateString('ar-SA-u-ca-gregory-nu-arab',{month:'long',year:'numeric'})};
 const busyField=id=>{const a=document.activeElement;return a&&$('#'+id).contains(a)&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)};
-function stopPeople(){unsubs.forEach(f=>{try{f()}catch(e){}});unsubs=[];peopleFor=null;att=[];deds=[];fbs=[];pays=[];achs=[]}
+function stopPeople(){unsubs.forEach(f=>{try{f()}catch(e){}});unsubs=[];peopleFor=null;att=[];deds=[];fbs=[];pays=[];achs=[];sals=[]}
 function startPeople(){
  if(!db||!me||peopleFor===me.id)return;
  stopPeople();peopleFor=me.id;
@@ -1243,6 +1245,8 @@ function startPeople(){
  on(canUsers()?db.collection('att').where('date','>=',months()[2]+'-01'):db.collection('att').where('uid','==',me.id),x=>att=x);
  on(canUsers()?db.collection('ded'):db.collection('ded').where('uid','==',me.id),x=>deds=x);
  on(db.collection('pay'),x=>pays=x);
+ if(canUsers())on(db.collection('sal'),x=>sals=x);else{const u=db.doc('sal/'+me.id).onSnapshot(d=>{sals=d.exists?[{...d.data(),id:d.id}]:[];render()},()=>{});if(typeof u==='function')unsubs.push(u)}
+ on(db.collection('salp'),x=>{const p=x.find(d=>d.id==='policy');salP={...SALDEF,...(p||{})}});
  on(isStaff()?db.collection('ach'):db.collection('ach').where('m','==',me.id),x=>achs=x);
  on(isAdmin()?db.collection('fb'):db.collection('fb').where('uid','==',me.id),x=>fbs=x);
 }
@@ -1255,11 +1259,71 @@ async function saveAtt(uid,date,patch){
 }
 const payOf=m=>(pays.find(p=>p.id===m)||{}).date||'';
 function monthSum(uid,m){
- const A=att.filter(a=>a.uid===uid&&(a.date||'').slice(0,7)===m),Dd=deds.filter(d=>d.uid===uid&&(d.date||'').slice(0,7)===m);
- return {A,Dd,lateDays:A.filter(a=>Number(a.late)>0).length,lateMin:A.reduce((x,a)=>x+(Number(a.late)||0),0),absent:A.filter(a=>a.absent).length,ot:A.reduce((x,a)=>x+(Number(a.ot)||0),0),ded:Dd.reduce((x,d)=>x+(Number(d.amount)||0),0)};
+ const A=att.filter(a=>a.uid===uid&&(a.date||'').slice(0,7)===m),Dall=deds.filter(d=>d.uid===uid&&(d.date||'').slice(0,7)===m),Dd=Dall.filter(d=>d.kind!=='add'),Ad=Dall.filter(d=>d.kind==='add');
+ return {A,Dd,Ad,add:Ad.reduce((x,d)=>x+(Number(d.amount)||0),0),lateDays:A.filter(a=>Number(a.late)>0).length,lateMin:A.reduce((x,a)=>x+(Number(a.late)||0),0),absent:A.filter(a=>a.absent).length,ot:A.reduce((x,a)=>x+(Number(a.ot)||0),0),ded:Dd.reduce((x,d)=>x+(Number(d.amount)||0),0)};
 }
 const mins=n=>{n=Number(n)||0;const h=Math.floor(n/60),m=n%60;return h?num(h)+' س '+(m?num(m)+' د':''):num(m)+' د'};
 const monthSel=(id,cur)=>`<select id="${id}">${months().map(m=>`<option value="${m}" ${m===cur?'selected':''}>${mName(m)}</option>`).join('')}</select>`;
+const SALDEF={days:30,hours:8,otx:1.5,lateOn:true,absOn:true};
+let sals=[],salP={...SALDEF},sMonth=months()[0];
+const sr=n=>Math.round((+n||0)*100)/100;
+function salCalc(uid,m){
+ const S=monthSum(uid,m),sal=sals.find(x=>x.uid===uid||x.id===uid);
+ if(!sal||!(+sal.base>0))return{S,none:true};
+ const P=salP,base=+sal.base||0,allow=+sal.allow||0,gross=base+allow,day=gross/(+P.days||30),hour=day/(+P.hours||8);
+ const otPay=sr(S.ot*hour*(+P.otx||1.5)),latePay=P.lateOn?sr(S.lateMin*hour/60):0,absPay=P.absOn?sr(S.absent*day):0;
+ const net=sr(gross+otPay+S.add-latePay-absPay-S.ded);
+ return{S,base,allow,gross,day:sr(day),hour:sr(hour),otPay,latePay,absPay,net,dayRow:a=>({late:P.lateOn?sr((+a.late||0)*hour/60):0,abs:P.absOn&&a.absent?sr(day):0,ot:sr((+a.ot||0)*hour*(+P.otx||1.5))})};
+}
+const SR=n=>num(sr(n))+' ريال';
+function salBox(uid,m){
+ const c=salCalc(uid,m);
+ if(c.none)return '<div class="pbox"><h3>الراتب المتوقع</h3><p class="muted">لم تُسجّل الموارد البشرية راتبك بعد.</p></div>';
+ const R=(l,v,col)=>`<tr><td>${l}</td><td style="font-weight:700;color:${col||'inherit'}">${v}</td></tr>`;
+ return `<div class="pbox"><h3>الراتب المتوقع لـ ${esc(mName(m))}</h3>
+ <p class="big2" style="color:var(--ok)">${SR(c.net)}</p>
+ <div class="scroll"><table><tbody>
+ ${R('الراتب الأساسي',SR(c.base))}${c.allow?R('البدلات',SR(c.allow)):''}
+ ${R('+ أوفر تايم ('+num(c.S.ot)+' ساعة)','+'+SR(c.otPay),'var(--ok)')}
+ ${c.S.add?R('+ مكافآت وإضافات','+'+SR(c.S.add),'var(--ok)'):''}
+ ${R('− التأخير ('+mins(c.S.lateMin)+')','−'+SR(c.latePay),'var(--late)')}
+ ${R('− الغياب ('+num(c.S.absent)+' يوم)','−'+SR(c.absPay),'var(--late)')}
+ ${R('− الخصومات','−'+SR(c.S.ded),'var(--late)')}
+ ${R('<b>الصافي المتوقع</b>','<b>'+SR(c.net)+'</b>')}
+ </tbody></table></div>
+ <p class="muted">أجر اليوم ${SR(c.day)} · أجر الساعة ${SR(c.hour)} · الأوفر تايم بـ ${num(salP.otx)}× أجر الساعة. يتحدّث الرقم تلقائيًا مع كل تسجيل من الموارد البشرية.</p></div>`;
+}
+function renderSal(force){
+ if(!force&&busyField('salv'))return;
+ if(!canUsers()){$('#salv').innerHTML='';return}
+ const W=workers(),P=salP;
+ const rows=W.map(u=>{const sal=sals.find(x=>x.uid===u.id||x.id===u.id)||{},c=salCalc(u.id,sMonth);return `<tr data-u="${esc(u.id)}"><td>${esc(u.name)}<br><small class="muted">${esc(DNAME(u.dept))}${u.shop?' — '+esc(u.shop):''}</small></td><td><input class="s-base" type="number" min="0" step="any" inputmode="decimal" value="${esc(sal.base||'')}" style="width:110px"></td><td><input class="s-allow" type="number" min="0" step="any" inputmode="decimal" value="${esc(sal.allow||'')}" style="width:100px"></td>${c.none?'<td colspan="5" class="muted">أدخل الراتب</td>':`<td style="color:var(--ok)">+${num(c.otPay)}</td><td style="color:var(--ok)">+${num(c.S.add)}</td><td style="color:var(--late)">−${num(sr(c.latePay+c.absPay))}</td><td style="color:var(--late)">−${num(c.S.ded)}</td><td><b>${num(c.net)}</b></td>`}</tr>`}).join('');
+ const tot=W.reduce((x,u)=>{const c=salCalc(u.id,sMonth);return x+(c.none?0:c.net)},0);
+ $('#salv').innerHTML=`<div class="pbox"><h3>طريقة الحساب</h3>
+ <div class="prow"><label>أيام الشهر للحساب<input id="sp-days" type="number" min="1" value="${esc(P.days)}"></label><label>ساعات العمل اليومية<input id="sp-hours" type="number" min="1" step="any" value="${esc(P.hours)}"></label><label>معامل الأوفر تايم<input id="sp-otx" type="number" min="1" step="0.25" value="${esc(P.otx)}"></label></div>
+ <div class="prow"><label><input type="checkbox" id="sp-late" ${P.lateOn?'checked':''}> خصم التأخير تلقائيًا بالدقيقة</label><label><input type="checkbox" id="sp-abs" ${P.absOn?'checked':''}> خصم يوم الغياب تلقائيًا</label><button id="sp-save">حفظ طريقة الحساب</button></div>
+ <p class="muted">أجر اليوم = (الأساسي + البدلات) ÷ أيام الشهر. أجر الساعة = أجر اليوم ÷ ساعات العمل. الأوفر تايم = الساعات × أجر الساعة × المعامل. تأكد أن الطريقة تطابق عقودكم ونظام العمل.</p></div>
+ <div class="pbox"><div class="prow"><h3 style="flex:1 1 200px">رواتب ${esc(mName(sMonth))} — الإجمالي ${SR(tot)}</h3><label style="flex:0 1 200px">الشهر${monthSel('s-month',sMonth)}</label></div>
+ <div class="scroll"><table><thead><tr><th>الموظف</th><th>الأساسي</th><th>البدلات</th><th>أوفر تايم</th><th>إضافات</th><th>تأخير وغياب</th><th>خصومات</th><th>الصافي</th></tr></thead><tbody>${rows||'<tr><td colspan="8">لا يوجد موظفون</td></tr>'}</tbody></table></div>
+ <button class="pri" id="s-save" style="justify-self:start">حفظ الرواتب</button>
+ <p class="muted">كل موظف يرى راتبه وتفاصيله يومًا بيوم في صفحة «حضوري وراتبي» فقط، ولا يرى رواتب غيره.</p></div>`;
+}
+$('#salv').addEventListener('change',e=>{if(e.target.id==='s-month'){sMonth=e.target.value;renderSal(true)}});
+$('#salv').addEventListener('click',async e=>{
+ if(!canUsers()||!db)return;
+ if(e.target.id==='sp-save'){const p={days:+$('#sp-days').value||30,hours:+$('#sp-hours').value||8,otx:+$('#sp-otx').value||1.5,lateOn:$('#sp-late').checked,absOn:$('#sp-abs').checked,by:me.name,t:Date.now()};try{await db.doc('salp/policy').set(p);salP={...SALDEF,...p};toast('حُفظت طريقة الحساب');renderSal(true)}catch(x){toast('تعذر الحفظ')}return}
+ if(e.target.id==='s-save'){
+  const b=e.target;b.disabled=true;let n=0,fail=0;
+  for(const tr of $('#salv').querySelectorAll('tr[data-u]')){
+   const uid=tr.dataset.u,cur=sals.find(x=>x.uid===uid||x.id===uid)||{},base=+tr.querySelector('.s-base').value||0,allow=+tr.querySelector('.s-allow').value||0;
+   if((+cur.base||0)===base&&(+cur.allow||0)===allow)continue;
+   const u=users.find(x=>x.id===uid)||{};
+   const hist=[...(cur.hist||[]),{base:+cur.base||0,allow:+cur.allow||0,by:me.name,t:Date.now()}].slice(-24);
+   try{await db.doc('sal/'+uid).set({uid,name:u.name||'',base,allow,by:me.name,t:Date.now(),hist});n++}catch(x){fail++}
+  }
+  b.disabled=false;document.activeElement.blur();toast(fail?'تعذر حفظ '+num(fail):n?'حُفظت رواتب '+num(n)+' موظف':'لا توجد تغييرات');renderSal(true);
+ }
+});
 function renderAtt(force){
  if(!force&&busyField('attv'))return;
  const S=monthSum(me.id,wMonth),pd=payOf(wMonth);
@@ -1269,14 +1333,16 @@ function renderAtt(force){
  <div class="pbox"><div class="prow"><h3 style="flex:1 1 200px">راتب ${esc(mName(wMonth))}</h3><label style="flex:0 1 200px">الشهر${monthSel('w-month',wMonth)}</label></div>
  <p class="big2">${pd?esc(fmt(pd)):'لم يُحدَّد بعد'}</p>
  <p class="muted">${pd?(left>0?'ينزل الراتب بعد '+num(left)+' يوم':left===0?'ينزل الراتب اليوم':'نزل الراتب'):'موعد نزول الراتب تحدده الموارد البشرية'}</p></div>
+ ${salBox(me.id,wMonth)}
  <div class="pbox"><h3>ملخص الشهر</h3><div class="big">
   <div><b>${num(S.ded)}</b><span>ريال خصومات</span></div>
+  <div><b style="color:var(--ok)">${num(S.add)}</b><span>ريال إضافات</span></div>
   <div><b>${num(S.lateDays)}</b><span>أيام تأخير</span></div>
   <div><b>${mins(S.lateMin)}</b><span>مجموع التأخير</span></div>
   <div><b>${num(S.absent)}</b><span>أيام غياب</span></div>
   <div><b>${num(S.ot)}</b><span>ساعات أوفر تايم</span></div></div></div>
- <div class="pbox"><h3>الخصومات</h3>${S.Dd.length?`<div class="scroll"><table><thead><tr><th>التاريخ</th><th>المبلغ</th><th>السبب</th><th>ملاحظة</th></tr></thead><tbody>${S.Dd.sort((a,b)=>b.date.localeCompare(a.date)).map(d=>`<tr><td>${esc(fmt(d.date))}</td><td>${num(d.amount)} ريال</td><td>${esc(d.reason||'')}</td><td>${esc(d.note||'')}</td></tr>`).join('')}</tbody></table></div>`:'<p class="muted">لا توجد خصومات هذا الشهر.</p>'}</div>
- <div class="pbox"><h3>التأخير والحضور يومًا بيوم</h3>${rows.length?`<div class="scroll"><table><thead><tr><th>التاريخ</th><th>التأخير</th><th>غياب</th><th>أوفر تايم</th><th>ملاحظة</th></tr></thead><tbody>${rows.map(a=>`<tr><td>${esc(fmt(a.date))}</td><td>${Number(a.late)>0?mins(a.late):'—'}</td><td>${a.absent?'غائب':'—'}</td><td>${a.ot?num(a.ot)+' س':'—'}</td><td>${esc(a.note||'')}</td></tr>`).join('')}</tbody></table></div>`:'<p class="muted">لا يوجد تأخير أو غياب مسجّل هذا الشهر.</p>'}</div>`;
+ <div class="pbox"><h3>الخصومات والإضافات</h3>${S.Dd.length||S.Ad.length?`<div class="scroll"><table><thead><tr><th>التاريخ</th><th>المبلغ</th><th>السبب</th><th>ملاحظة</th></tr></thead><tbody>${[...S.Dd,...S.Ad].sort((a,b)=>b.date.localeCompare(a.date)).map(d=>`<tr><td>${esc(fmt(d.date))}</td><td style="font-weight:700;color:${d.kind==='add'?'var(--ok)':'var(--late)'}">${d.kind==='add'?'+':'−'}${num(d.amount)} ريال</td><td>${esc(d.reason||'')}</td><td>${esc(d.note||'')}</td></tr>`).join('')}</tbody></table></div>`:'<p class="muted">لا توجد خصومات أو إضافات هذا الشهر.</p>'}</div>
+ <div class="pbox"><h3>التأخير والحضور يومًا بيوم</h3>${rows.length?`<div class="scroll"><table><thead><tr><th>التاريخ</th><th>التأخير</th><th>غياب</th><th>أوفر تايم</th><th>أثره على الراتب</th><th>ملاحظة</th></tr></thead><tbody>${rows.map(a=>{const C=salCalc(me.id,wMonth),x=C.none?null:C.dayRow(a),eff=x?sr(x.ot-x.late-x.abs):null;return `<tr><td>${esc(fmt(a.date))}</td><td>${Number(a.late)>0?mins(a.late):'—'}</td><td>${a.absent?'غائب':'—'}</td><td>${a.ot?num(a.ot)+' س':'—'}</td><td style="font-weight:700;color:${eff>0?'var(--ok)':eff<0?'var(--late)':'inherit'}">${eff===null||eff===0?'—':(eff>0?'+':'−')+num(Math.abs(eff))+' ريال'}</td><td>${esc(a.note||'')}</td></tr>`}).join('')}</tbody></table></div>`:'<p class="muted">لا يوجد تأخير أو غياب مسجّل هذا الشهر.</p>'}</div>`;
 }
 $('#attv').addEventListener('click',e=>{if(e.target.id==='a-pin'){['p-o','p-n','p-n2'].forEach(i=>$('#'+i).value='');$('#p-e').textContent='';$('#dp').showModal()}});
 let pinForced=false;
@@ -1328,12 +1394,12 @@ $('#hratt').addEventListener('click',async e=>{
 function renderDed(force){
  if(!force&&busyField('dedv'))return;
  const W=workers(),L=deds.filter(d=>(d.date||'').slice(0,7)===dMonth).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
- const tot=L.reduce((x,d)=>x+(Number(d.amount)||0),0);
- $('#dedv').innerHTML=`<div class="pbox"><h3>إضافة خصم</h3>
+ const tot=L.filter(d=>d.kind!=='add').reduce((x,d)=>x+(Number(d.amount)||0),0),totA=L.filter(d=>d.kind==='add').reduce((x,d)=>x+(Number(d.amount)||0),0);
+ $('#dedv').innerHTML=`<div class="pbox"><h3>إضافة خصم أو مكافأة</h3>
  <div class="prow"><label>العامل<select id="d-u"><option value="">—</option>${W.map(u=>`<option value="${esc(u.id)}">${esc(u.name)}</option>`).join('')}</select></label><label>التاريخ<input id="d-date" type="date" value="${today()}"></label><label>المبلغ (ريال)<input id="d-amt" type="number" min="0" inputmode="decimal"></label></div>
- <div class="prow"><label>السبب<select id="d-r">${(cfg.dedReasons||DEF.dedReasons).map(r=>`<option>${esc(r)}</option>`).join('')}</select></label><label>ملاحظة<input id="d-n"></label><button class="pri" id="d-add">إضافة الخصم</button></div></div>
- <div class="pbox"><div class="prow"><h3 style="flex:1 1 200px">خصومات ${esc(mName(dMonth))}: ${num(tot)} ريال</h3><label style="flex:0 1 200px">الشهر<select id="d-month">${months().map(m=>`<option value="${m}" ${m===dMonth?'selected':''}>${mName(m)}</option>`).join('')}</select></label></div>
- <div class="scroll"><table><thead><tr><th>التاريخ</th><th>العامل</th><th>المبلغ</th><th>السبب</th><th>ملاحظة</th><th>سجّله</th><th></th></tr></thead><tbody>${L.map(d=>`<tr><td>${esc(fmt(d.date))}</td><td>${esc(d.name)}</td><td>${num(d.amount)}</td><td>${esc(d.reason||'')}</td><td>${esc(d.note||'')}</td><td>${esc(d.by||'')}</td><td><button type="button" class="del" data-dd="${esc(d.id)}">حذف</button></td></tr>`).join('')||'<tr><td colspan="7">لا توجد خصومات</td></tr>'}</tbody></table></div></div>`;
+ <div class="prow"><label>النوع<select id="d-k"><option value="ded">خصم (يُطرح من الراتب)</option><option value="add">إضافة / مكافأة (تُضاف للراتب)</option></select></label><label>السبب<select id="d-r">${(cfg.dedReasons||DEF.dedReasons).map(r=>`<option>${esc(r)}</option>`).join('')}<option>مكافأة</option><option>بدل إضافي</option><option>أخرى</option></select></label><label>ملاحظة<input id="d-n"></label><button class="pri" id="d-add">حفظ</button></div></div>
+ <div class="pbox"><div class="prow"><h3 style="flex:1 1 200px">${esc(mName(dMonth))}: خصومات ${num(tot)} ريال · إضافات ${num(totA)} ريال</h3><label style="flex:0 1 200px">الشهر<select id="d-month">${months().map(m=>`<option value="${m}" ${m===dMonth?'selected':''}>${mName(m)}</option>`).join('')}</select></label></div>
+ <div class="scroll"><table><thead><tr><th>التاريخ</th><th>العامل</th><th>المبلغ</th><th>السبب</th><th>ملاحظة</th><th>سجّله</th><th></th></tr></thead><tbody>${L.map(d=>`<tr><td>${esc(fmt(d.date))}</td><td>${esc(d.name)}</td><td style="color:${d.kind==='add'?'var(--ok)':'var(--late)'};font-weight:700">${d.kind==='add'?'+':'−'}${num(d.amount)}</td><td>${esc(d.reason||'')}</td><td>${esc(d.note||'')}</td><td>${esc(d.by||'')}</td><td><button type="button" class="del" data-dd="${esc(d.id)}">حذف</button></td></tr>`).join('')||'<tr><td colspan="7">لا توجد خصومات</td></tr>'}</tbody></table></div></div>`;
 }
 $('#dedv').addEventListener('change',e=>{if(e.target.id==='d-month'){dMonth=e.target.value;renderDed(true)}});
 $('#dedv').addEventListener('click',async e=>{
@@ -1341,8 +1407,8 @@ $('#dedv').addEventListener('click',async e=>{
  if(e.target.id==='d-add'){
   const u=users.find(x=>x.id===$('#d-u').value),amt=Number($('#d-amt').value);
   if(!u){toast('اختر العامل');return}if(!(amt>0)){toast('أدخل المبلغ');return}
-  const d={uid:u.id,name:u.name,date:$('#d-date').value||today(),amount:amt,reason:$('#d-r').value,note:$('#d-n').value.trim(),by:me.name,t:Date.now()};
-  e.target.disabled=true;try{await db.doc('ded/'+nid()).set(d);toast('تمت إضافة الخصم');document.activeElement.blur();renderDed(true)}catch(x){toast('تعذر الحفظ');e.target.disabled=false}return;
+  const d={kind:$('#d-k').value==='add'?'add':'ded',uid:u.id,name:u.name,date:$('#d-date').value||today(),amount:amt,reason:$('#d-r').value,note:$('#d-n').value.trim(),by:me.name,t:Date.now()};
+  e.target.disabled=true;try{await db.doc('ded/'+nid()).set(d);toast($('#d-k').value==='add'?'تمت إضافة المكافأة':'تمت إضافة الخصم');document.activeElement.blur();renderDed(true)}catch(x){toast('تعذر الحفظ');e.target.disabled=false}return;
  }
  const b=e.target.closest('[data-dd]');
  if(b){if(!b.classList.contains('sure')){b.classList.add('sure');b.textContent='تأكيد';return}try{await db.doc('ded/'+b.dataset.dd).delete();toast('تم حذف الخصم')}catch(x){toast('تعذر الحذف')}}
