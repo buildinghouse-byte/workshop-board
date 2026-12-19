@@ -1,0 +1,197 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signed() { return request.auth != null && request.auth.token.email != null; }
+    function myMobile() { return request.auth.token.email.split('@')[0]; }
+    function myDoc() { return /databases/$(database)/documents/users/$(myMobile()); }
+    function hasProfile() { return signed() && exists(myDoc()); }
+    function prof() { return get(myDoc()).data; }
+    function active() { return hasProfile() && prof().get('disabled', false) == false && prof().dept != 'pending'; }
+    function isAdmin() { return active() && prof().dept == 'admin'; }
+    function isHR() { return active() && (prof().dept == 'hr' || prof().dept == 'admin'); }
+    function staff() { return active() && prof().dept in ['approval', 'production', 'purchasing', 'delivery', 'admin']; }
+    function stDept(s) { return {'lead': 'approval', 'measure': 'approval', 'awaitpay': 'approval', 'okd': 'approval', 'waitfile': 'approval', 'measured': 'approval', 'lost': 'approval', 'fin': 'approval', 'queued': 'production', 'work': 'production', 'purchase': 'purchasing', 'buying': 'purchasing', 'bought': 'purchasing', 'ready': 'delivery', 'done': 'delivery'}.get(s, ''); }
+    function accountant() { return active() && prof().dept == 'accountant'; }
+    function reader() { return staff() || (active() && prof().dept == 'viewer'); }
+
+    match /users/{m} {
+      allow read: if reader() || isHR() || (signed() && m == myMobile());
+      allow create: if signed() && m == myMobile()
+        && request.resource.data.dept == 'pending'
+        && request.resource.data.reqDept in ['office', 'factory', 'worker', 'hr', 'approval', 'production', 'purchasing', 'delivery']
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.mobile == m
+        && !('disabled' in request.resource.data);
+      allow create: if (isAdmin() || isHR()) && request.resource.data.mobile == m
+        && (request.resource.data.dept in ['worker', 'approval', 'production', 'purchasing', 'delivery', 'hr'] || (isAdmin() && request.resource.data.dept == 'viewer'))
+        && !('disabled' in request.resource.data);
+      allow update: if isAdmin()
+        || (isHR() && !(resource.data.dept in ['admin', 'pending', 'viewer', 'accountant']) && !(request.resource.data.dept in ['admin', 'viewer', 'accountant'])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'dept', 'shop']))
+        || (signed() && m == myMobile() && resource.data.get('disabled', false) == false
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uid', 'mustPin'])
+            && request.resource.data.uid == request.auth.uid
+            && request.resource.data.get('mustPin', false) == false);
+      allow create: if isAdmin() && request.resource.data.mobile == m;
+      allow delete: if isAdmin();
+    }
+
+    match /config/{doc} {
+      allow read: if active();
+      allow write: if isAdmin();
+    }
+
+    // purchasing may fix an invoice only while the file is still with purchasing (or sent and not yet accepted)
+    // and only invoices of the current round: a finished round is locked
+    function atBuying(jobId, round) {
+      let jb = get(/databases/$(database)/documents/jobs/$(jobId)).data;
+      let n = jb.get('buyRounds', []).size();
+      return active() && prof().dept == 'purchasing'
+        && (stDept(jb.stage) == 'purchasing'
+          || (jb.get('inbox', null) != null && jb.inbox.get('from', '') == 'purchasing' && jb.inbox.get('to', '') == 'production'))
+        && (round == n || (n == 0 && round == 1));
+    }
+
+    match /jobs/{id} {
+      allow read: if reader() || accountant();
+      allow create: if staff();
+      allow update: if isAdmin() || (staff()
+        && (prof().dept != 'purchasing' || request.resource.data.get('items', []) == resource.data.get('items', []))
+        // client & order data is written by approval only
+        && (prof().dept == 'approval' || (prof().dept == 'production' && resource.data.get('legacy', 0) == 1) || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['customer', 'phone', 'city', 'prods', 'title', 'notes', 'type', 'src', 'owner', 'fee', 'rtype', 'ref', 'mdate', 'mby', 'mnotes', 'due', 'meetAt', 'approvedAt']))
+        && (
+        (resource.data.get('inbox', null) == null && stDept(resource.data.stage) == prof().dept)
+        || (resource.data.get('inbox', null) != null && resource.data.inbox.to == prof().dept)
+        || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['notesList', 'alerts', 'asks', 'items', 'updated'])
+        || (prof().dept == 'approval' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['acc']))))
+        // the accountant writes only the document number, the waiting mark and inquiries
+        || (accountant() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['asks', 'ref', 'rtype', 'acc']));
+      allow delete: if isAdmin();
+    }
+
+    match /att/{id} {
+      allow read: if isHR() || (active() && resource.data.uid == myMobile());
+      allow write: if isHR();
+    }
+
+    match /ded/{id} {
+      allow read: if isHR() || (active() && resource.data.uid == myMobile());
+      allow write: if isHR();
+    }
+
+    match /pay/{month} {
+      allow read: if active();
+      allow write: if isHR();
+    }
+
+    match /egypt/{id} {
+      allow read: if reader();
+      allow create, update: if active() && (prof().dept in ['production','admin']);
+      allow delete: if isAdmin();
+    }
+
+    match /buys/{id} {
+      allow read: if reader();
+      allow create: if active() && prof().dept in ['purchasing', 'admin'] && request.resource.data.inv is string && request.resource.data.inv.size() > 0;
+      allow update: if isAdmin() || (atBuying(resource.data.jobId, resource.data.get('round', 1))
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['invs', 'inv', 'img', 'editedBy', 'editedAt']));
+      allow delete: if isAdmin();
+    }
+
+    match /invimg/{id} {
+      allow read: if reader();
+      allow create: if active() && prof().dept in ['purchasing', 'production', 'admin'];
+      allow update, delete: if isAdmin();
+    }
+
+    // Finance: approval only asks for a quote and records sending it and the client's approval; the accountant writes the rest
+    // Recorded payments, quotes and invoices cannot be removed except by admin
+    match /fin/{id} {
+      allow read: if active() && prof().dept in ['approval', 'accountant', 'admin'];
+      allow create: if isAdmin() || accountant()
+        || (active() && prof().dept == 'approval' && request.resource.data.keys().hasOnly(['reqs', 'ans']));
+      allow update: if isAdmin()
+        || (accountant() && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['ans'])
+          && request.resource.data.get('pays', []).size() >= resource.data.get('pays', []).size()
+          && request.resource.data.get('quotes', []).size() >= resource.data.get('quotes', []).size()
+          && request.resource.data.get('invs', []).size() >= resource.data.get('invs', []).size())
+        || (active() && prof().dept == 'approval'
+          && request.resource.data.get('reqs', []).size() >= resource.data.get('reqs', []).size()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reqs', 'ans']));
+      allow delete: if isAdmin();
+    }
+
+    // Quote, invoice and receipt files, stored in parts
+    match /finpdf/{id} {
+      allow read: if active() && prof().dept in ['approval', 'accountant', 'admin'];
+      allow create: if isAdmin() || accountant();
+      allow update, delete: if isAdmin();
+    }
+
+    match /ach/{id} {
+      allow read: if reader() || isHR() || (active() && resource.data.m == myMobile());
+      allow create: if active() && prof().dept in ['production', 'admin'] && request.resource.data.pcs is number;
+      allow update, delete: if isAdmin();
+    }
+
+    match /sal/{m} {
+      allow read: if isHR() || (active() && m == myMobile());
+      allow write: if isHR();
+    }
+
+    match /salp/{doc} {
+      allow read: if active();
+      allow write: if isHR();
+    }
+
+    match /seen/{m} {
+      allow read, write: if active() && m == myMobile();
+    }
+
+    match /fb/{id} {
+      allow read: if isAdmin() || (active() && resource.data.uid == myMobile());
+      allow create: if isAdmin() || (active() && request.resource.data.uid == myMobile());
+      allow update, delete: if isAdmin();
+    }
+
+    // Technicians' inquiries: the asker, the chosen department (HR or production) and admin
+    match /tq/{id} {
+      allow read: if isAdmin() || (active() && (resource.data.m == myMobile() || prof().dept == resource.data.to));
+      allow create: if isAdmin() || active() && request.resource.data.m == myMobile()
+        && request.resource.data.to in ['hr', 'production']
+        && request.resource.data.text is string && request.resource.data.text.size() > 0
+        && !('rep' in request.resource.data);
+      allow update: if isAdmin()
+        || (active() && prof().dept == resource.data.to && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rep', 'rby', 'rt', 'seen']))
+        || (active() && resource.data.m == myMobile() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seen']));
+      allow delete: if isAdmin();
+    }
+    match /tqimg/{id} {
+      allow read: if isAdmin() || (active() && (resource.data.m == myMobile() || prof().dept == resource.data.to));
+      allow create: if isAdmin() || active() && request.resource.data.m == myMobile() && request.resource.data.to in ['hr', 'production'];
+      allow update, delete: if isAdmin();
+    }
+
+    // Purchase cost: purchasing writes, only admin reads
+    match /buycost/{id} {
+      allow read: if isAdmin();
+      allow create: if active() && prof().dept in ['purchasing', 'admin'] && request.resource.data.total is number;
+      allow update: if isAdmin() || (atBuying(resource.data.jobId, resource.data.get('round', 1)) && request.resource.data.total is number
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['amts', 'total', 'editedBy', 'editedAt']));
+      allow delete: if isAdmin();
+    }
+    // Backups: admin only
+    match /backups/{id} {
+      allow read, write: if isAdmin();
+      match /parts/{p} {
+        allow read, write: if isAdmin();
+      }
+    }
+    match /bkimg/{id} {
+      allow read, write: if isAdmin();
+    }
+    match /bkmeta/{id} {
+      allow read, write: if isAdmin();
+    }
+  }
+}
