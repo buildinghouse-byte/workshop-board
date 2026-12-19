@@ -52,10 +52,20 @@ service cloud.firestore {
         && (round == n || (n == 0 && round == 1));
     }
 
+    // photos and notes of the site visit are only ever added
+    function grows(k) { return request.resource.data.get(k, []).hasAll(resource.data.get(k, [])); }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+
     match /jobs/{id} {
       allow read: if reader() || accountant();
       allow create: if staff();
       allow update: if isAdmin() || (staff()
+        && grows('mpics') && grows('mmemo')
+        // an agreed delivery date changes only with the admin's approval
+        && (resource.data.get('due', '') == '' || request.resource.data.get('due', '') == resource.data.due)
+        && (request.resource.data.get('deliverAt', '') == resource.data.get('deliverAt', '') || resource.data.get('due', '') == '' || request.resource.data.get('deliverAt', '') <= resource.data.due)
+        && request.resource.data.get('dlog', []).size() == resource.data.get('dlog', []).size()
+        && (request.resource.data.get('rate', null) == null || request.resource.data.get('rate', null) == resource.data.get('rate', null))
         && (prof().dept != 'purchasing' || request.resource.data.get('items', []) == resource.data.get('items', []))
         // client & order data is written by approval only
         && (prof().dept == 'approval' || (prof().dept == 'production' && resource.data.get('legacy', 0) == 1) || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['customer', 'phone', 'city', 'prods', 'title', 'notes', 'type', 'src', 'owner', 'fee', 'rtype', 'ref', 'mdate', 'mby', 'mnotes', 'due', 'meetAt', 'approvedAt']))
@@ -63,7 +73,16 @@ service cloud.firestore {
         (resource.data.get('inbox', null) == null && stDept(resource.data.stage) == prof().dept)
         || (resource.data.get('inbox', null) != null && resource.data.inbox.to == prof().dept)
         || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['notesList', 'alerts', 'asks', 'items', 'updated'])
-        || (prof().dept == 'approval' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['acc']))))
+        || (prof().dept == 'approval' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['acc']))
+        // approval may hold a file, mark it urgent and ask for a new date at any time; delivery asks for a date
+        || (prof().dept == 'approval' && changed().hasOnly(['hold', 'urg', 'dreq', 'dlog', 'log', 'updated']))
+        || (prof().dept in ['approval', 'production', 'purchasing', 'delivery'] && changed().hasOnly(['dreq', 'dlog', 'updated']))
+        // measuring: approval and delivery add photos and notes at any time; delivery returns the measured file to approval
+        || (prof().dept in ['approval', 'delivery'] && changed().hasOnly(['mpics', 'mmemo', 'updated']))
+        || (prof().dept == 'delivery' && resource.data.stage == 'measure' && resource.data.get('inbox', null) == null
+          && resource.data.get('mpics', []).size() > 0
+          && request.resource.data.stage == 'lead' && request.resource.data.inbox.to == 'approval'
+          && changed().hasOnly(['stage', 'inbox', 'log', 'mdoneBy', 'mdoneAt', 'updated', 'rejected']))))
         // the accountant writes only the document number, the waiting mark and inquiries
         || (accountant() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['asks', 'ref', 'rtype', 'acc']));
       allow delete: if isAdmin();
@@ -100,31 +119,54 @@ service cloud.firestore {
 
     match /invimg/{id} {
       allow read: if reader();
-      allow create: if active() && prof().dept in ['purchasing', 'production', 'admin'];
+      allow create: if active() && prof().dept in ['purchasing', 'production', 'approval', 'delivery', 'admin'];
       allow update, delete: if isAdmin();
     }
 
-    // Finance: approval only asks for a quote and records sending it and the client's approval; the accountant writes the rest
+    // Repairs: approval opens, production writes the cause, delivery marks it done; only admin can delete
+    match /rep/{id} {
+      allow read: if reader();
+      allow create: if active() && prof().dept in ['approval', 'delivery', 'admin']
+        && request.resource.data.text is string && request.resource.data.text.size() > 0
+        && request.resource.data.keys().hasOnly(['jobId', 'customer', 'phone', 'city', 'title', 'ref', 'text', 'due', 'imgs', 'by', 't']);
+      allow create: if isAdmin();
+      allow update: if isAdmin()
+        || (active() && prof().dept == 'approval' && resource.data.get('doneAt', 0) == 0 && changed().hasOnly(['text', 'due', 'eby', 'et']))
+        || (active() && prof().dept == 'production' && changed().hasOnly(['cause', 'causeN', 'rdept', 'rperson', 'pnote', 'pby', 'pt']))
+        || (active() && prof().dept == 'delivery' && resource.data.get('doneAt', 0) == 0 && changed().hasOnly(['doneAt', 'doneBy', 'doneN']));
+      allow delete: if isAdmin();
+    }
+
+    // Finance: approval asks for a quote, records sending it and the client's approval, and sends payments; the accountant writes the rest
     // Recorded payments, quotes and invoices cannot be removed except by admin
     match /fin/{id} {
       allow read: if active() && prof().dept in ['approval', 'accountant', 'admin'];
       allow create: if isAdmin() || accountant()
-        || (active() && prof().dept == 'approval' && request.resource.data.keys().hasOnly(['reqs', 'ans']));
+        || (active() && prof().dept == 'approval' && request.resource.data.keys().hasOnly(['reqs', 'ans', 'sent']));
       allow update: if isAdmin()
-        || (accountant() && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['ans'])
+        || (accountant() && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['ans', 'sent'])
           && request.resource.data.get('pays', []).size() >= resource.data.get('pays', []).size()
           && request.resource.data.get('quotes', []).size() >= resource.data.get('quotes', []).size()
           && request.resource.data.get('invs', []).size() >= resource.data.get('invs', []).size())
         || (active() && prof().dept == 'approval'
           && request.resource.data.get('reqs', []).size() >= resource.data.get('reqs', []).size()
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reqs', 'ans']));
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reqs', 'ans', 'sent'])
+          && grows('sent'));
+      allow delete: if isAdmin();
+    }
+
+    // What the client still owes: the only amount delivery may read
+    match /bal/{id} {
+      allow read: if active() && prof().dept in ['approval', 'accountant', 'delivery', 'admin'];
+      allow create, update: if active() && prof().dept in ['approval', 'accountant', 'admin']
+        && request.resource.data.keys().hasOnly(['rem', 'pend', 't']);
       allow delete: if isAdmin();
     }
 
     // Quote, invoice and receipt files, stored in parts
     match /finpdf/{id} {
       allow read: if active() && prof().dept in ['approval', 'accountant', 'admin'];
-      allow create: if isAdmin() || accountant();
+      allow create: if isAdmin() || accountant() || (active() && prof().dept == 'approval');
       allow update, delete: if isAdmin();
     }
 
