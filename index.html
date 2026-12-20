@@ -252,6 +252,7 @@ td button{min-height:38px;font-size:14px}
 <section id="achv" class="pane" hidden></section>
 <section id="salv" class="pane" hidden></section>
 <section id="bkv" class="pane" hidden></section>
+<section id="trv" class="pane" hidden></section>
 <section id="hrbox" hidden style="max-width:640px;margin:0 auto;padding:24px 16px;display:grid;gap:12px">
  <h2>تسجيل أسماء العاملين</h2>
  <p style="margin:0;color:var(--mute)">أضف كل عامل باسمه وقسمه وورشته ورقمه السري. بعدها يدخل كل واحد من الصفحة الرئيسية إلى قسمه.</p>
@@ -577,6 +578,12 @@ a.tel{color:inherit;font-weight:700;display:inline-block;padding:6px 0}
  <p class="err" id="p-e"></p>
  <div class="acts"><span></span><div><button type="button" id="p-x">إلغاء</button><button class="pri">حفظ</button></div></div>
 </form></dialog>
+<dialog id="dx" role="alertdialog" aria-labelledby="dx-h" aria-describedby="dx-w dx-t"><form method="dialog">
+ <h2 id="dx-h">تنبيه قبل الحذف</h2>
+ <p id="dx-w" style="font-weight:700;overflow-wrap:anywhere"></p>
+ <p class="hint" id="dx-t"></p>
+ <div class="acts"><button value="no" id="dx-no" autofocus>إلغاء</button><button type="button" class="del sure" id="dx-yes">نعم، احذف</button></div>
+</form></dialog>
 <div id="toast" role="status"></div>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
@@ -708,7 +715,7 @@ const isAcc=()=>!!me&&me.dept==='accountant';
 function egTab(){const n=(typeof egypt!=='undefined'?egypt:[]).filter(e=>e.status!=='arrived').length;return 'طلبات مصر'+(n?' ('+num(n)+')':'')}
 function tabsFor(){
  if(!me)return[];
- if(isAdmin())return[...DK.map(k=>[k,D[k].n]),['all','كل المراحل'],['fin','المحاسبة'],['exec','المدير التنفيذي'],['stats','الإحصائيات'],['egypt',egTab()],['buys','سجل المشتريات'],['hratt','التأخير والحضور'],['sal','الرواتب'],['ded','الخصومات والإضافات'],['tq','استفسارات الفنيين'],['fb','ملاحظات النظام'],['bk','النسخ الاحتياطية']];
+ if(isAdmin())return[...DK.map(k=>[k,D[k].n]),['all','كل المراحل'],['fin','المحاسبة'],['exec','المدير التنفيذي'],['stats','الإحصائيات'],['egypt',egTab()],['buys','سجل المشتريات'],['hratt','التأخير والحضور'],['sal','الرواتب'],['ded','الخصومات والإضافات'],['tq','استفسارات الفنيين'],['fb','ملاحظات النظام'],['trash','أرشيف المحذوفات'],['bk','النسخ الاحتياطية']];
  if(isViewer())return[['exec','نظرة عامة'],['stats','تفاصيل أكثر']];
  if(isAcc())return[['fin','المحاسبة'],['att','حضوري وراتبي'],['tq','استفساراتي'],['fb','ملاحظات على النظام']];
  if(me.dept==='worker'||!DK.includes(me.dept)&&me.dept!=='hr')return[['ach','إنجازاتي'],['att','حضوري وراتبي'],['tq','استفساراتي'],['fb','ملاحظات على النظام']];
@@ -882,7 +889,7 @@ function render(){
  const inn=!!me;
  $('#tiles').hidden=inn;$('#b-admin').hidden=inn;$('#hbtn').hidden=!inn;$('#tabs').hidden=!inn;$('#bar').hidden=true;
  $('#b-users').hidden=!canUsers();$('#b-users').textContent=pend.length&&isAdmin()?'المستخدمون ('+num(pend.length)+' بانتظار)':'المستخدمون';$('#b-cfg').hidden=!isAdmin();
- ['board','stats','exv','hrbox','attv','hratt','dedv','fbv','egv','buysv','achv','salv','bkv'].forEach(id=>$('#'+id).hidden=true);
+ ['board','stats','exv','hrbox','attv','hratt','dedv','fbv','egv','buysv','achv','salv','bkv','trv'].forEach(id=>$('#'+id).hidden=true);
  if(!inn){
   $('#h1').textContent='لوحة أعمال الورش';$('#hsub').textContent='ادخل برقم جوالك ورقمك السري.';
   $('#tiles').innerHTML=`<button class="tile" id="go-in"><h2>الدخول</h2><p>برقم جوالك ورقمك السري. يفتح لك قسمك وحسابك مباشرة.</p></button><button class="tile" id="go-reg"><h2>أول مرة؟ سجّل نفسك</h2><p>اكتب اسمك وجوالك واختر مكان عملك، والمدير يحدد قسمك.</p></button>`;
@@ -905,6 +912,7 @@ function render(){
  if(view==='buys'){$('#buysv').hidden=false;renderBuys();return}
  if(view==='ach'){$('#achv').hidden=false;renderAch();return}
  if(view==='sal'){$('#salv').hidden=false;renderSal();return}
+ if(view==='trash'){$('#trv').hidden=false;if(!trLoaded){trLoaded=true;trLoad()}renderTr();return}
  if(view==='bk'){$('#bkv').hidden=false;if(!bkLoaded){bkLoaded=true;bkLoadList()}renderBk();return}
  if(!DK.includes(view)&&!['all','stats','fin'].includes(view))return;
  $('#bar').hidden=false;
@@ -1087,7 +1095,7 @@ async function measNote(j){const n=$('#mp-n')&&editing===j.id?$('#mp-n').value.t
 $('#mp-box').addEventListener('click',async e=>{
  const j=curJob(),im=e.target.closest('[data-img]'),d=e.target.closest('[data-pdel]'),b=e.target.closest('[data-mp]');if(!j)return;
  if(im){showImg(im.dataset.img);return}
- if(d&&isAdmin()){if(!d.classList.contains('sure')){d.classList.add('sure');d.textContent='تأكيد الحذف';return}try{await jobTx(j,c=>({mpics:(c.mpics||[]).filter(x=>x.img!==d.dataset.pdel)}));measKeep(jobs.find(x=>x.id===j.id)||j);toast('حُذفت الصورة')}catch(x){toast('تعذر الحذف')}return}
+ if(d&&isAdmin()){if(!await askDel('هل تريد حذف هذه الصورة من الملف؟'))return;try{await jobTx(j,c=>({mpics:(c.mpics||[]).filter(x=>x.img!==d.dataset.pdel)}));measKeep(jobs.find(x=>x.id===j.id)||j);toast('حُذفت الصورة')}catch(x){toast('تعذر الحذف')}return}
  if(!b||upBusy||!canMeas())return;
  if(b.dataset.mp==='note'){if(!$('#mp-n').value.trim()){toast('اكتب الملاحظة');return}b.disabled=true;try{await measNote(j);measBox(jobs.find(x=>x.id===j.id)||j);toast('حُفظت الملاحظة')}catch(x){b.disabled=false;toast('تعذر الحفظ، حاول مرة أخرى')}return}
  await measDone(j.id);
@@ -1705,14 +1713,26 @@ $('#n-add').addEventListener('click',async()=>{
  if(db){try{await db.doc('jobs/'+j.id).update({notesList:list})}catch(e){toast('تعذر حفظ الملاحظة');b.disabled=false;return}}
  j.notesList=list;noteList(j);$('#n-text').value='';b.disabled=false;toast('أُضيفت الملاحظة');
 });
+/* warning window before any delete: resolves true only on «نعم، احذف» */
+let dxDone=null;
+function dxEnd(v){const f=dxDone;dxDone=null;if(f)f(v)}
+function askDel(what,note='لن يظهر بعد الحذف لأي موظف.'){
+ const d=$('#dx');if(d.open)return Promise.resolve(false);
+ dxEnd(false);$('#dx-w').textContent=what;$('#dx-t').textContent=note;
+ return new Promise(res=>{dxDone=res;d.showModal();$('#dx-no').focus()});
+}
+$('#dx-yes').addEventListener('click',()=>{$('#dx').close();dxEnd(true)});
+/* a late close event of an earlier window must not answer the one open now */
+$('#dx').addEventListener('close',()=>{if(!$('#dx').open)dxEnd(false)});
 $('#f-del').addEventListener('click',async e=>{
  if(!isAdmin())return;
- const b=e.currentTarget;
- if(!b.classList.contains('sure')){b.classList.add('sure');b.textContent='تأكيد الحذف';return}
- $('#dj').close();
- if(db){try{await db.doc('jobs/'+editing).delete()}catch(x){toast('تعذر الحذف');return}}
- else{jobs=jobs.filter(x=>x.id!==editing);render()}
- toast('تم حذف الطلب');
+ const id=editing,j=jobs.find(x=>x.id===id);if(!id)return;
+ if(!await askDel('هل تريد حذف طلب «'+(j?jLabel(j):'')+'»؟','سيختفي الطلب من عند جميع الموظفين وينتقل إلى «أرشيف المحذوفات»، وتستطيع استرجاعه منه في أي وقت.'))return;
+ if(!isAdmin())return;
+ if(db){try{await trMove('jobs',id)}catch(x){toast('تعذر الحذف، والطلب باقٍ كما هو. تحقق من الاتصال ثم حاول مرة أخرى.');return}jX.delete(id);jA.delete(id);jR.delete(id);mergeJobs()}
+ else jobs=jobs.filter(x=>x.id!==id);
+ if(editing===id)$('#dj').close();
+ render();toast('نُقل الطلب إلى أرشيف المحذوفات');
 });
 
 /* ---------- inbox, inquiries, workshops, purchasing ---------- */
@@ -2002,7 +2022,8 @@ $('#fn-box').addEventListener('click',async e=>{
   if(!$('#fp-k')){toast('سجّل الرسوم من «الدفعات»');return}$('#fp-box').open=true;$('#fp-k').value='fee';$('#fp-k').dispatchEvent(new Event('change',{bubbles:true}));$('#fp-box').scrollIntoView({block:'start'});toast('اكتب رقم سند دفترة وأرفقه لتأكيد الرسوم');return;
  }else if(k==='fee'){fn=()=>({mfee:i,mfeeBy:by,mfeeAt:now});msg='حُفظت رسوم رفع المقاس';
  }else if(['qoff','ioff','del'].includes(k)){
-  if(!b.classList.contains('sure')){b.classList.add('sure');b.textContent=k==='del'?'تأكيد الحذف':'تأكيد الإلغاء';return}
+  if(k==='del'){if(!await askDel('هل تريد حذف هذا السجل المالي؟'))return}
+  else if(!b.classList.contains('sure')){b.classList.add('sure');b.textContent='تأكيد الإلغاء';return}
   const L=b.dataset.k;fn=k==='del'?c=>({[L]:(c[L]||[]).filter(x=>x.id!==i),...(L==='pays'&&(c.pays||[]).some(x=>x.id===i&&x.fee)?{mfee:'unpaid',mfeeBy:by,mfeeAt:now}:{})}):k==='qoff'?c=>({quotes:set(c.quotes,i,{st:'off',offBy:by,offAt:now})}):c=>({invs:set(c.invs,i,{st:'off',offBy:by,offAt:now})});msg=k==='del'?'تم الحذف':'تم الإلغاء';
  }else if(k==='total'){const t=+V('ft-amt');if(!(t>0)){toast('اكتب الإجمالي');return}fn=()=>({total:t,tBy:by,tAt:now});msg='حُفظ الإجمالي';
  }else if(k==='qadd'){
@@ -2298,8 +2319,8 @@ $('#buysv').addEventListener('click',async e=>{
  const im=e.target.closest('[data-img]');if(im){showImg(im.dataset.img);return}
  const bj=e.target.closest('[data-bj]');if(bj){e.preventDefault();const j=await getJob(bj.dataset.bj);if(j)openJob(j);else toast('الملف غير موجود');return}
  const d=e.target.closest('[data-bdel]');if(!d||!isAdmin())return;
- if(!d.classList.contains('sure')){d.classList.add('sure');d.textContent='تأكيد الحذف';return}
  const b=buys.find(x=>x.id===d.dataset.bdel);
+ if(!await askDel('هل تريد حذف عملية الشراء'+(b?' «'+bkLabel('buys',b.id,b)+'»':'')+'؟','ستُحذف العملية مع صورة الفاتورة.'))return;
  try{await db.doc('buys/'+d.dataset.bdel).delete();if(b&&b.img)await db.doc('invimg/'+b.img).delete().catch(()=>{});toast('حُذفت عملية الشراء')}catch(x){toast('تعذر الحذف')}
 });
 function stats2(W){
@@ -2631,7 +2652,7 @@ $('#dedv').addEventListener('click',async e=>{
   e.target.disabled=true;try{await db.doc('ded/'+nid()).set(d);toast($('#d-k').value==='add'?'تمت إضافة المكافأة':'تمت إضافة الخصم');document.activeElement.blur();renderDed(true)}catch(x){toast('تعذر الحفظ');e.target.disabled=false}return;
  }
  const b=e.target.closest('[data-dd]');
- if(b){if(!b.classList.contains('sure')){b.classList.add('sure');b.textContent='تأكيد';return}try{await db.doc('ded/'+b.dataset.dd).delete();toast('تم حذف الخصم')}catch(x){toast('تعذر الحذف')}}
+ if(b){const x0=deds.find(x=>x.id===b.dataset.dd);if(!await askDel('هل تريد حذف هذا السجل'+(x0?' «'+bkLabel('ded',x0.id,x0)+'»':'')+'؟'))return;try{await db.doc('ded/'+b.dataset.dd).delete();toast('تم حذف الخصم')}catch(x){toast('تعذر الحذف')}}
 });
 const AREAS=['عام','الاعتماد والمتابعة','الإنتاج والتشغيل','المشتريات','التسليم','طلبات مصر','الحضور والراتب','الموارد البشرية'];
 function renderFb(force){
@@ -2749,7 +2770,7 @@ $('#egv').addEventListener('click',async e=>{
   return;
  }
  const d=e.target.closest('[data-ed]');
- if(d&&isAdmin()){if(!d.classList.contains('sure')){d.classList.add('sure');d.textContent='تأكيد';return}try{await db.doc('egypt/'+d.dataset.ed).delete();toast('تم الحذف')}catch(x){toast('تعذر الحذف')}}
+ if(d&&isAdmin()){const x0=egypt.find(x=>x.id===d.dataset.ed);if(!await askDel('هل تريد حذف طلب مصر'+(x0?' «'+[x0.jobLabel,x0.items].filter(Boolean).join(' — ')+'»':'')+'؟','سينتقل إلى «أرشيف المحذوفات»، وتستطيع استرجاعه منه في أي وقت.'))return;try{await trMove('egypt',d.dataset.ed);toast('نُقل إلى أرشيف المحذوفات')}catch(x){toast('تعذر الحذف')}}
 });
 $('#egv').addEventListener('change',async e=>{
  if(!canEg()||!db)return;
@@ -2762,6 +2783,49 @@ $('#egv').addEventListener('change',async e=>{
  const s=e.target.closest('[data-es]');if(!s)return;
  const v=s.value,upd={status:v,by:me.name};if(v==='arrived')upd.arrivedAt=today();
  try{await db.doc('egypt/'+s.dataset.es).update(upd);toast('تم التحديث: '+ESTAT[v]);s.blur();renderEgypt()}catch(x){toast('تعذر التحديث')}
+});
+
+/* ---------- archive of deleted orders (admin) ---------- */
+/* kept under backups/trash/parts: the published rules already limit that path to the admin */
+const TRP='backups/trash/parts',TRN={jobs:'طلب',egypt:'طلب مصر'};
+let trList=[],trLoaded=false,trState='',trQ='',trBusy='';
+function trReset(){trList=[];trLoaded=false;trState='';trQ='';trBusy=''}
+const trLabel=x=>(x.c==='jobs'?[x.v.customer,x.v.title]:[x.v.jobLabel,x.v.items]).filter(Boolean).join(' — ')||x.id;
+/* save the copy and delete the record in one step: both happen or neither does */
+async function trMove(c,id){
+ const ref=db.doc(c+'/'+id),tr=db.doc(TRP+'/'+c+'_'+id);
+ await db.runTransaction(async tx=>{const s=await tx.get(ref);if(!s.exists)throw new Error('gone');tx.set(tr,{c,id,v:s.data(),by:me.name,t:Date.now()});tx.delete(ref)});
+ trLoaded=false;
+}
+async function trBack(x){
+ const ref=db.doc(x.c+'/'+x.id),tr=db.doc(TRP+'/'+x.c+'_'+x.id);let v;
+ await db.runTransaction(async tx=>{const a=await tx.get(tr),s=await tx.get(ref);if(!a.exists)throw new Error('gone');if(s.exists)throw new Error('exists');v=a.data().v;tx.set(ref,v);tx.delete(tr)});
+ if(x.c==='jobs'&&v.stage==='done'){jX.set(x.id,fixJ({...v,id:x.id}));mergeJobs()}
+}
+async function trLoad(){
+ trState='load';renderTr(true);
+ try{const s=await db.collection(TRP).get({source:'server'});trList=s.docs.map(d=>d.data()).filter(x=>TRN[x.c]&&x.id&&x.v).sort((a,b)=>b.t-a.t);trState=''}catch(e){trState='err'}
+ renderTr(true);
+}
+function renderTr(force){
+ if(!force&&busyField('trv'))return;
+ if(!isAdmin()){$('#trv').innerHTML='';return}
+ const L=trList.filter(x=>!trQ||[trLabel(x),x.v.phone,x.v.city,x.v.ref,x.by].join(' ').includes(trQ));
+ $('#trv').innerHTML=`<div class="pbox"><div class="prow"><h3 style="flex:1 1 220px">أرشيف المحذوفات</h3><button type="button" data-tr="load">تحديث القائمة</button></div>
+ <p class="muted">كل طلب يُحذف ينتقل إلى هنا ويبقى محفوظًا حتى تسترجعه. الطلبات التي حُذفت قبل إضافة هذا الأرشيف تجدها في «النسخ الاحتياطية».</p>
+ <label>ابحث باسم العميل أو العمل أو رقم الجوال<input id="trq" value="${esc(trQ)}"></label>
+ ${trState==='err'?'<p class="err">تعذر تحميل الأرشيف. تحقق من الاتصال ثم اضغط «تحديث القائمة».</p>':trState==='load'?'<p class="muted" role="status">جارٍ التحميل…</p>':L.length?`<div class="scroll"><table><thead><tr><th>الطلب</th><th>النوع</th><th>الجوال</th><th>حذفه</th><th>وقت الحذف</th><th></th></tr></thead><tbody>${L.map(x=>{const k=x.c+'_'+x.id;return `<tr><td><b>${esc(trLabel(x))}</b></td><td>${esc(TRN[x.c])}</td><td>${esc(x.v.phone||'')}</td><td>${esc(x.by||'')}</td><td>${esc(fmtDT(x.t))}</td><td><button type="button" class="pri" data-trb="${esc(k)}" ${trBusy?'disabled':''}>${trBusy===k?'جارٍ الاسترجاع…':'استرجاع'}</button></td></tr>`}).join('')}</tbody></table></div>`:`<p class="muted">${trQ?'لا توجد نتائج.':'لا توجد طلبات محذوفة في الأرشيف.'}</p>`}</div>`;
+}
+$('#trv').addEventListener('input',e=>{if(e.target.id==='trq'){trQ=e.target.value.trim();renderTr(true);const i=$('#trq');i.focus();i.setSelectionRange(i.value.length,i.value.length)}});
+$('#trv').addEventListener('click',async e=>{
+ if(!isAdmin()||!db||trBusy)return;
+ if(e.target.closest('[data-tr]')){trLoad();return}
+ const b=e.target.closest('[data-trb]');if(!b)return;
+ const k=b.dataset.trb,x=trList.find(y=>y.c+'_'+y.id===k);if(!x)return;
+ trBusy=k;renderTr(true);
+ try{await trBack(x);trList=trList.filter(y=>y!==x);toast('رجع «'+trLabel(x)+'» إلى مكانه')}
+ catch(y){toast(y.message==='exists'?'هذا الطلب موجود أصلًا في النظام، ولم يتغيّر شيء':'تعذر الاسترجاع، والطلب باقٍ في الأرشيف. حاول مرة أخرى.')}
+ trBusy='';renderTr(true);
 });
 
 /* ---------- backups (admin) ---------- */
@@ -2989,7 +3053,7 @@ $('#bkv').addEventListener('click',async e=>{
  if(t.dataset.bk1){const [c,id]=t.dataset.bk1.split('|');const x=(bkData.colls[c]||[]).find(r=>r.id===id);if(!x)return;if(!t.classList.contains('sure')){t.classList.add('sure');t.textContent='تأكيد';return}bkRestore([{c,...x}]);return}
  if(t.dataset.bko){bkOpen(t.dataset.bko);return}
  if(t.dataset.bkd){const b=bkList.find(x=>x.id===t.dataset.bkd);if(!b)return;bkBusy='dl';renderBk(true);try{await bkSave(bkSel===b.id&&bkData?bkData:await bkLoad(b.id),b.t)}catch(x){toast('تعذر تنزيل النسخة')}bkBusy='';renderBk(true);return}
- if(t.dataset.bkx){if(!t.classList.contains('sure')){t.classList.add('sure');t.textContent='تأكيد الحذف';return}const id=t.dataset.bkx;try{await bkDel(id);if(bkSel===id)bkClose();toast('حُذفت النسخة')}catch(x){toast('تعذر الحذف')}bkLoadList()}
+ if(t.dataset.bkx){const id=t.dataset.bkx,b0=bkList.find(x=>x.id===id);if(!await askDel('هل تريد حذف النسخة الاحتياطية'+(b0?' «'+fmtDT(b0.t)+'»':'')+'؟','لن تستطيع الاسترجاع من هذه النسخة بعد حذفها.'))return;try{await bkDel(id);if(bkSel===id)bkClose();toast('حُذفت النسخة')}catch(x){toast('تعذر الحذف')}bkLoadList()}
 });
 $('#bkv').addEventListener('change',e=>{
  if(e.target.id==='bkfile'){const f=e.target.files[0];if(f&&isAdmin()&&db&&!bkBusy)bkFromFile(f);return}
@@ -3002,7 +3066,7 @@ $('#bkv').addEventListener('input',e=>{if(e.target.id==='bkq'){bkQ=e.target.valu
 const FB={apiKey:"AIzaSyC3AXlPL43nGuat-8sUTgw_6WmKUrQ88Yg",authDomain:"workshop-board-58edc.firebaseapp.com",projectId:"workshop-board-58edc",storageBucket:"workshop-board-58edc.firebasestorage.app",messagingSenderId:"688797261739",appId:"1:688797261739:web:d0d583666677b3e02f3cee"};
 let egypt=[],eShowAll=false,pend=[],auth=null,regging=false,profUnsub=null,dataUnsubs=[];
 const st=$('#st');
-function stopData(){dataUnsubs.forEach(f=>{try{f()}catch(e){}});dataUnsubs=[];stopPeople();bkReset();jobs=[];jA=new Map();jR=new Map();jX=new Map();archState=0;finArch=false;costs=[];users=[];egypt=[];buys=[];finMap={};reps=[];lostJobs=[];balMap=null;picC.clear()}
+function stopData(){dataUnsubs.forEach(f=>{try{f()}catch(e){}});dataUnsubs=[];stopPeople();bkReset();trReset();jobs=[];jA=new Map();jR=new Map();jX=new Map();archState=0;finArch=false;costs=[];users=[];egypt=[];buys=[];finMap={};reps=[];lostJobs=[];balMap=null;picC.clear()}
 /* ---------- archive: open + recent jobs live, older delivered jobs on demand ---------- */
 const ARCH_DAYS=100;
 let lostJobs=[];
