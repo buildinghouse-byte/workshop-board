@@ -375,7 +375,7 @@ a.tel{color:inherit;font-weight:700;display:inline-block;padding:6px 0}
    <label>اسم العميل<input id="f-customer" required></label>
   </div>
   <div id="f-prev" class="inote" hidden></div>
-  <label><span>مدينة العميل <span id="f-cityreq">(مطلوب)</span></span><select id="f-city" data-l="cities"></select></label>
+  <label><span>مدينة العميل <span id="f-cityreq">(مطلوب)</span></span><input id="f-city" list="f-cityl" data-noenter autocomplete="off" placeholder="اكتب المدينة"><datalist id="f-cityl"></datalist></label>
   <label id="f-titl">وصف الطلب<input id="f-title" required placeholder="مثال: خزانة مطبخ علوية ٣ أبواب"></label>
   <div id="f-prods" class="inote" hidden></div>
   <div id="f-req" class="fstk" hidden></div>
@@ -1528,7 +1528,11 @@ function fillSelects(j){
   if(cur&&!opts.includes(cur))opts.push(cur);
   s.innerHTML='<option value="">—</option>'+opts.map(o=>`<option>${esc(o)}</option>`).join('');s.value=cur;
  });
+ $('#f-cityl').innerHTML=cityList().map(o=>`<option value="${esc(o)}">`).join('');$('#f-city').value=j?.city||'';
 }
+const cityList=()=>[...new Set([...(cfg.cities||[]),...jobs.map(j=>j.city).filter(Boolean)])];
+/* the city as typed, matched to one already used so the same city is not written two ways */
+const cityVal=()=>{const v=$('#f-city').value.trim().replace(/\s+/g,' '),k=x=>x.replace(/\s+/g,'').replace(/^ال/,'').replace(/ة$/,'ه').replace(/[أإآ]/g,'ا');return cityList().find(c=>k(c)===k(v))||v};
 function fTab(k){$('#fj').classList.toggle('asktab',k==='ask');$('#fj').classList.toggle('fintab',k==='fin');$('#fj').classList.toggle('meastab',k==='meas');$('#fj').classList.toggle('repstab',k==='reps');document.querySelectorAll('[data-ftab]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.ftab===k)));$('#dj').scrollTop=0;$('#fj').scrollTop=0;if(k==='ask'){const r=$('#fs-ask [data-arep]')||(!$('#a-text').disabled&&$('#a-text'));if(r)setTimeout(()=>r.focus({preventScroll:true}),60)}}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-ftab]');if(b)fTab(b.dataset.ftab)});
 function openJob(j,tab,pre){
@@ -1575,8 +1579,8 @@ $('#fj').addEventListener('submit',async e=>{
  if(legacyNew&&!['queued','work'].includes(stage))return;
  const rk=!editing&&!legacyNew?$('#f-rk').value:'',reqNew=rk?{items:takeRows($('#f-rows')),...(rk==='i'?{k:'i'}:{}),...($('#f-rn').value.trim()?{n:$('#f-rn').value.trim()}:{})}:null;
  if(reqNew&&!reqNew.items)return;
- const j={...old,id:editing||nid(),customer:$('#f-customer').value.trim(),phone:$('#f-phone').value.trim(),city:$('#f-city').value,title:reqNew?prodTxt(reqNew.items):(old.prods||[]).length?old.title||'':$('#f-title').value.trim(),...(reqNew?{prods:noPrice(reqNew.items),acc:rk}:{}),notes:old.notes||'',type:typeVal(),src:$('#f-src').value,owner:old.owner||me.name,fee:old.fee||'unpaid',...($('#f-refw').hidden?{rtype:old.rtype||'',ref:old.ref||''}:{rtype:$('#f-rtype').value,ref:$('#f-ref').value.trim()}),mdate:$('#f-mdate').value,mby:$('#f-mby').value,mnotes:$('#f-mnotes').value.trim(),shop:$('#f-shop').disabled?(old.shop||''):$('#f-shop').value,due:$('#f-due').disabled?(old.due||''):$('#f-due').value,meetAt:old.meetAt||'',approvedAt:$('#f-ap').disabled?(old.approvedAt||''):$('#f-ap').value,stage,created:old.created||Date.now(),createdBy:old.createdBy||me.name};
- if(!j.city&&(!editing||old.city)&&!$('#f-city').disabled){toast('اختر مدينة العميل');$('#f-city').focus();return}
+ const j={...old,id:editing||nid(),customer:$('#f-customer').value.trim(),phone:$('#f-phone').value.trim(),city:cityVal(),title:reqNew?prodTxt(reqNew.items):(old.prods||[]).length?old.title||'':$('#f-title').value.trim(),...(reqNew?{prods:noPrice(reqNew.items),acc:rk}:{}),notes:old.notes||'',type:typeVal(),src:$('#f-src').value,owner:old.owner||me.name,fee:old.fee||'unpaid',...($('#f-refw').hidden?{rtype:old.rtype||'',ref:old.ref||''}:{rtype:$('#f-rtype').value,ref:$('#f-ref').value.trim()}),mdate:$('#f-mdate').value,mby:$('#f-mby').value,mnotes:$('#f-mnotes').value.trim(),shop:$('#f-shop').disabled?(old.shop||''):$('#f-shop').value,due:$('#f-due').disabled?(old.due||''):$('#f-due').value,meetAt:old.meetAt||'',approvedAt:$('#f-ap').disabled?(old.approvedAt||''):$('#f-ap').value,stage,created:old.created||Date.now(),createdBy:old.createdBy||me.name};
+ if(!j.city&&(!editing||old.city)&&!$('#f-city').disabled){toast('اكتب مدينة العميل');$('#f-city').focus();return}
  const log=[...(old.log||[])];
  if(!editing)log.push({s:stage,t:Date.now(),by:me.name,n:legacyNew?'تسجيل عمل قديم — معتمد سابقًا، يبدأ من الإنتاج'+($('#f-legbuy').checked?' (يحتاج مشتريات)':''):'تسجيل الطلب'});
  else if(stage!==old.stage)log.push({s:stage,t:Date.now(),by:me.name,n:'تغيير يدوي من المدير'});
@@ -1599,7 +1603,7 @@ $('#fj').addEventListener('submit',async e=>{
   if(legacyNew&&$('#f-legbuy').checked){setTimeout(()=>{const n=jobs.find(x=>x.id===j.id)||j;openJob(n);setTimeout(()=>{const f=$('#fs-buy');if(f)f.scrollIntoView({block:'start'});const b=$('#b-text');if(b&&!b.disabled)b.focus({preventScroll:true});toast('أضف بنود الشراء، ثم أحِل الملف للمشتريات')},150)},400)}}
 });
 $('#f-cancel').addEventListener('click',()=>$('#dj').close());
-const setSel=(s,v)=>{const e=$(s);if(v&&![...e.options].some(o=>o.value===v))e.add(new Option(v));e.value=v||''};
+const setSel=(s,v)=>{const e=$(s);if(e.tagName==='INPUT'){e.value=v||'';return}if(v&&![...e.options].some(o=>o.value===v))e.add(new Option(v));e.value=v||''};
 function othBox(j){const on=!!j&&canFin()&&!isAcc();$('#fs-prev').hidden=!on;$('#f-oth').innerHTML=on?otherHtml(j):''}
 /* a known mobile number: offer the client's details, and show earlier orders */
 function prevBox(){
@@ -1636,7 +1640,7 @@ $('#f-del').addEventListener('click',async e=>{
 /* ---------- inbox, inquiries, workshops, purchasing ---------- */
 const canAcc=j=>!!(j.inbox&&me&&!isViewer()&&(isAdmin()||me.dept===j.inbox.to));
 const canShop=()=>me&&(isAdmin()||me.dept==='production');
-const ASKD=[...DK,'accountant'];
+const ASKD=[...DK,'accountant','admin'];
 const canAsk=()=>me&&!isViewer()&&(isAdmin()||ASKD.includes(me.dept));
 /* a department's inquiries: waiting for its answer, new answers it got, and everything finished */
 function asksOf(v,list){
