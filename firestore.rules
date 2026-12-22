@@ -79,12 +79,14 @@ service cloud.firestore {
         || (prof().dept in ['approval', 'production', 'purchasing', 'delivery'] && changed().hasOnly(['dreq', 'dlog', 'updated']))
         // measuring: approval and delivery add photos and notes at any time; delivery returns the measured file to approval
         || (prof().dept in ['approval', 'delivery'] && changed().hasOnly(['mpics', 'mmemo', 'updated']))
+        // any department adds attachments to a file; only admin removes them
+        || (changed().hasOnly(['atts', 'updated']) && grows('atts'))
         || (prof().dept == 'delivery' && resource.data.stage == 'measure' && resource.data.get('inbox', null) == null
           && resource.data.get('mpics', []).size() > 0
           && request.resource.data.stage == 'lead' && request.resource.data.inbox.to == 'approval'
           && changed().hasOnly(['stage', 'inbox', 'log', 'mdoneBy', 'mdoneAt', 'updated', 'rejected']))))
         // the accountant writes only the document number, the waiting mark and inquiries
-        || (accountant() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['asks', 'ref', 'rtype', 'acc']));
+        || (accountant() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['asks', 'ref', 'rtype', 'acc', 'atts']) && grows('atts'));
       allow delete: if isAdmin();
     }
 
@@ -208,6 +210,51 @@ service cloud.firestore {
         || (active() && resource.data.m == myMobile() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seen']));
       allow delete: if isAdmin();
     }
+    // Clients: details and documents kept by mobile; delivery reads the national address
+    match /clients/{id} {
+      allow read: if active() && prof().dept in ['approval', 'accountant', 'delivery', 'admin'];
+      allow create: if active() && prof().dept in ['approval', 'accountant', 'admin'];
+      allow update: if isAdmin() || (active() && prof().dept in ['approval', 'accountant'] && grows('atts'));
+      allow delete: if isAdmin();
+    }
+
+    // Attachment files, in parts; c == 1 marks a client document
+    match /afile/{id} {
+      allow read: if (reader() || accountant()) && (resource.data.get('c', 0) == 0 || prof().dept in ['approval', 'accountant', 'delivery', 'admin']);
+      allow create: if active() && prof().dept in ['approval', 'production', 'purchasing', 'delivery', 'accountant', 'admin'];
+      allow update, delete: if isAdmin();
+    }
+
+    // discounts, returns and credit notes: approval asks, the executive approves, the accountant carries out
+    match /cred/{id} {
+      allow read: if active() && prof().dept in ['approval', 'accountant', 'admin', 'viewer'];
+      allow create: if active() && prof().dept in ['approval', 'admin']
+        && request.resource.data.st == 'new'
+        && request.resource.data.k in ['disc', 'ret', 'cn']
+        && request.resource.data.amt is number && request.resource.data.amt > 0
+        && request.resource.data.why is string && request.resource.data.why.size() > 0
+        && request.resource.data.keys().hasOnly(['jobId', 'cust', 'ref', 'k', 'amt', 'inv', 'why', 'tot', 'rem', 'by', 't', 'st']);
+      allow update: if isAdmin()
+        || (active() && prof().dept == 'viewer' && resource.data.st == 'new' && request.resource.data.st in ['ok', 'no'] && changed().hasOnly(['st', 'eby', 'et', 'en']))
+        || (accountant() && resource.data.st == 'ok' && request.resource.data.st == 'done' && changed().hasOnly(['st', 'ano', 'fl', 'aby', 'at']))
+        || (active() && prof().dept == 'approval' && resource.data.st == 'new' && request.resource.data.st == 'cx' && changed().hasOnly(['st', 'cby', 'ct']));
+      allow delete: if isAdmin();
+    }
+
+    // General inquiries between departments: the sender, the receiver and admin
+    match /gq/{id} {
+      allow read: if isAdmin() || (active() && (resource.data.fd == prof().dept || resource.data.to == prof().dept));
+      allow create: if active() && prof().dept in ['approval', 'production', 'purchasing', 'delivery', 'accountant', 'admin']
+        && request.resource.data.fd == prof().dept
+        && request.resource.data.to in ['approval', 'production', 'purchasing', 'delivery', 'accountant', 'admin']
+        && request.resource.data.text is string && request.resource.data.text.size() > 0
+        && !('rep' in request.resource.data);
+      allow update: if isAdmin()
+        || (active() && prof().dept == resource.data.to && changed().hasOnly(['rep', 'rby', 'rt', 'seen']))
+        || (active() && prof().dept == resource.data.fd && changed().hasOnly(['seen']));
+      allow delete: if isAdmin();
+    }
+
     match /tqimg/{id} {
       allow read: if isAdmin() || (active() && (resource.data.m == myMobile() || prof().dept == resource.data.to));
       allow create: if isAdmin() || active() && request.resource.data.m == myMobile() && request.resource.data.to in ['hr', 'production'];
