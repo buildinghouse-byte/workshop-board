@@ -56,10 +56,22 @@ service cloud.firestore {
     function grows(k) { return request.resource.data.get(k, []).hasAll(resource.data.get(k, [])); }
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
 
+    // Order numbers: each new file takes the next number, in the same save
+    function seqDoc() { return /databases/$(database)/documents/seq/jobs; }
+    function nextNo(no) { return get(seqDoc()).data.n == no - 1 && getAfter(seqDoc()).data.n == no; }
+    function sameNo() { return request.resource.data.get('no', 0) == resource.data.get('no', 0); }
+    match /seq/{id} {
+      allow read: if staff();
+      allow create: if isAdmin() && id == 'jobs' && request.resource.data.n is int;
+      allow update: if (isAdmin() && request.resource.data.n >= resource.data.n)
+        || (staff() && request.resource.data.n == resource.data.n + 1 && changed().hasOnly(['n']));
+    }
+
     match /jobs/{id} {
       allow read: if reader() || accountant();
-      allow create: if staff();
-      allow update: if isAdmin() || (staff()
+      allow create: if isAdmin() || (staff() && (!('no' in request.resource.data) || nextNo(request.resource.data.no)));
+      // a file's number never changes; only admin's page numbers a file that has none
+      allow update: if (sameNo() || (isAdmin() && resource.data.get('no', 0) == 0)) && (isAdmin() || (staff()
         && grows('mpics') && grows('mmemo')
         // an agreed delivery date changes only with the admin's approval
         && (resource.data.get('due', '') == '' || request.resource.data.get('due', '') == resource.data.due)
@@ -86,7 +98,7 @@ service cloud.firestore {
           && request.resource.data.stage == 'lead' && request.resource.data.inbox.to == 'approval'
           && changed().hasOnly(['stage', 'inbox', 'log', 'mdoneBy', 'mdoneAt', 'updated', 'rejected']))))
         // the accountant writes only the document number, the waiting mark and inquiries
-        || (accountant() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['asks', 'ref', 'rtype', 'acc', 'atts']) && grows('atts'));
+        || (accountant() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['asks', 'ref', 'rtype', 'acc', 'atts']) && grows('atts')));
       allow delete: if isAdmin();
     }
 
@@ -120,7 +132,8 @@ service cloud.firestore {
     }
 
     match /invimg/{id} {
-      allow read: if reader();
+      // the accountant sees site photos, not purchase invoices
+      allow read: if reader() || (accountant() && resource.data.get('item', 0) == 1);
       allow create: if active() && prof().dept in ['purchasing', 'production', 'approval', 'delivery', 'admin'];
       allow update, delete: if isAdmin();
     }
@@ -233,7 +246,7 @@ service cloud.firestore {
         && request.resource.data.k in ['disc', 'ret', 'cn']
         && request.resource.data.amt is number && request.resource.data.amt > 0
         && request.resource.data.why is string && request.resource.data.why.size() > 0
-        && request.resource.data.keys().hasOnly(['jobId', 'cust', 'ref', 'k', 'amt', 'inv', 'why', 'tot', 'rem', 'by', 't', 'st']);
+        && request.resource.data.keys().hasOnly(['jobId', 'cust', 'ref', 'k', 'amt', 'inv', 'sc', 'items', 'why', 'tot', 'rem', 'by', 't', 'st']);
       allow update: if isAdmin()
         || (active() && prof().dept == 'viewer' && resource.data.st == 'new' && request.resource.data.st in ['ok', 'no'] && changed().hasOnly(['st', 'eby', 'et', 'en']))
         || (accountant() && resource.data.st == 'ok' && request.resource.data.st == 'done' && changed().hasOnly(['st', 'ano', 'fl', 'aby', 'at']))
