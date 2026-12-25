@@ -10,7 +10,7 @@ service cloud.firestore {
     function isAdmin() { return active() && prof().dept == 'admin'; }
     function isHR() { return active() && (prof().dept == 'hr' || prof().dept == 'admin'); }
     function staff() { return active() && prof().dept in ['approval', 'production', 'purchasing', 'delivery', 'admin']; }
-    function stDept(s) { return {'lead': 'approval', 'measure': 'approval', 'awaitpay': 'approval', 'okd': 'approval', 'waitfile': 'approval', 'measured': 'approval', 'lost': 'approval', 'fin': 'approval', 'queued': 'production', 'work': 'production', 'purchase': 'purchasing', 'buying': 'purchasing', 'bought': 'purchasing', 'ready': 'delivery', 'done': 'delivery'}.get(s, ''); }
+    function stDept(s) { return {'lead': 'approval', 'measure': 'approval', 'awaitpay': 'approval', 'okd': 'approval', 'waitfile': 'approval', 'measured': 'approval', 'lost': 'approval', 'fin': 'approval', 'queued': 'production', 'work': 'production', 'purchase': 'purchasing', 'buying': 'purchasing', 'bought': 'purchasing', 'ready': 'delivery', 'rep': 'delivery', 'done': 'delivery'}.get(s, ''); }
     function accountant() { return active() && prof().dept == 'accountant'; }
     function reader() { return staff() || (active() && prof().dept == 'viewer'); }
 
@@ -73,6 +73,9 @@ service cloud.firestore {
       // a file's number never changes; only admin's page numbers a file that has none
       allow update: if (sameNo() || (isAdmin() && resource.data.get('no', 0) == 0)) && (isAdmin() || (staff()
         && grows('mpics') && grows('mmemo')
+        && request.resource.data.get('rf', 0) == resource.data.get('rf', 0)
+        // both follow-up employees work on a file, but only the admin moves it from one to the other
+        && !changed().hasAny(['owner', 'ow', 'owAt', 'owBy'])
         // an agreed delivery date changes only with the admin's approval
         && (resource.data.get('due', '') == '' || request.resource.data.get('due', '') == resource.data.due)
         && (request.resource.data.get('deliverAt', '') == resource.data.get('deliverAt', '') || resource.data.get('due', '') == '' || request.resource.data.get('deliverAt', '') <= resource.data.due)
@@ -86,6 +89,8 @@ service cloud.firestore {
         || (resource.data.get('inbox', null) != null && resource.data.inbox.to == prof().dept)
         || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['notesList', 'alerts', 'asks', 'items', 'updated'])
         || (prof().dept == 'approval' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['acc']))
+        // repair files are opened, corrected and opened again by approval
+        || (prof().dept == 'approval' && resource.data.get('rf', 0) == 1)
         // approval may hold a file, mark it urgent and ask for a new date at any time; delivery asks for a date
         || (prof().dept == 'approval' && changed().hasOnly(['hold', 'urg', 'dreq', 'dlog', 'log', 'updated']))
         || (prof().dept in ['approval', 'production', 'purchasing', 'delivery'] && changed().hasOnly(['dreq', 'dlog', 'updated']))
@@ -138,17 +143,23 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
-    // Repairs: approval opens, production writes the cause, delivery marks it done; only admin can delete
+    // Repairs: approval opens, production writes the cause and its own work, purchasing answers what production asked for,
+    // delivery marks it done once production has finished; only admin can delete
     match /rep/{id} {
       allow read: if reader();
       allow create: if active() && prof().dept in ['approval', 'delivery', 'admin']
         && request.resource.data.text is string && request.resource.data.text.size() > 0
-        && request.resource.data.keys().hasOnly(['jobId', 'customer', 'phone', 'city', 'title', 'ref', 'text', 'due', 'imgs', 'by', 't']);
+        && request.resource.data.keys().hasOnly(['jobId', 'customer', 'phone', 'city', 'title', 'ref', 'text', 'due', 'imgs', 'by', 't', 'v']);
       allow create: if isAdmin();
       allow update: if isAdmin()
         || (active() && prof().dept == 'approval' && resource.data.get('doneAt', 0) == 0 && changed().hasOnly(['text', 'due', 'eby', 'et']))
         || (active() && prof().dept == 'production' && changed().hasOnly(['cause', 'causeN', 'rdept', 'rperson', 'pnote', 'pby', 'pt']))
-        || (active() && prof().dept == 'delivery' && resource.data.get('doneAt', 0) == 0 && changed().hasOnly(['doneAt', 'doneBy', 'doneN']));
+        || (active() && prof().dept == 'production' && resource.data.get('doneAt', 0) == 0 && grows('bq')
+          && changed().hasOnly(['cause', 'causeN', 'rdept', 'rperson', 'pnote', 'pby', 'pt', 'pw', 'pwBy', 'pwT', 'pdAt', 'pdBy', 'pdN', 'bq']))
+        || (active() && prof().dept == 'purchasing' && resource.data.get('doneAt', 0) == 0 && resource.data.get('pw', '') == 'yes' && changed().hasOnly(['br']))
+        || (active() && prof().dept in ['approval', 'production', 'purchasing', 'delivery'] && changed().hasOnly(['msgs']) && grows('msgs'))
+        || (active() && prof().dept == 'delivery' && resource.data.get('doneAt', 0) == 0 && changed().hasOnly(['doneAt', 'doneBy', 'doneN'])
+          && (resource.data.get('v', 1) != 2 || resource.data.get('pw', '') == 'no' || resource.data.get('pdAt', 0) > 0));
       allow delete: if isAdmin();
     }
 
